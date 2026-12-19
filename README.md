@@ -23,6 +23,22 @@ ReconFormat.version()
 Julia 1.10 (the LTS) or later is supported, on Linux and Windows (and macOS, which CI does not
 cover).
 
+## What works so far
+
+The core the readers and writers are built on:
+
+```julia
+using ReconFormat
+src = bytesource("https://example.com/results.mld")   # or a path, bytes, or an IO
+read(src, 0, 18)            # 18 bytes from the 0-based offset 0 (one HTTP Range request)
+
+using ReconFormat.MsgPack: encode, decode, unpack_column
+decode(encode(ReconDict("time" => [0.0, 0.5])))      # maps keep their order
+unpack_column(encode([1.5, 2.5]))                     # ([1.5, 2.5], next): a typed column
+
+apply_transform(parse_transform("aff(2,1)"), [1.0, 2.0])   # [3.0, 5.0]
+```
+
 ## Plan
 
 The work is phase L of the recon modernisation plan:
@@ -30,7 +46,7 @@ The work is phase L of the recon modernisation plan:
 | Task | What | State |
 |---|---|---|
 | L1 | Scaffold: package, tests with Aqua.jl and JET.jl, CI, Documenter.jl docs | done |
-| L2 | Core: msgpack decode and encode, byte sources (file, memory, URL with `Range`), transforms | |
+| L2 | Core: msgpack decode and encode, byte sources (file, memory, URL with `Range`), transforms | done |
 | L3 | Readers: `openmeld`, `openwall`, Tables.jl sources | |
 | L4 | Writers: `WallWriter`, `MeldWriter`, `wall2meld`, a Tables.jl sink | |
 | L5 | SciML / ModelingToolkit converter (package extension) | |

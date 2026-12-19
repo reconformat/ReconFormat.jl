@@ -32,6 +32,15 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+      # The URL tests (test/test_url.jl) need a server; without RECON_TEST_HTTP they skip
+      - name: Serve test files for the URL tests
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          mkdir -p "$RUNNER_TEMP/http"
+          "$PY" -c "import sys, os; d = sys.argv[1]; open(os.path.join(d, 'data.bin'), 'wb').write(bytes((7 * i + 3) % 251 for i in range(200000))); open(os.path.join(d, 'small.bin'), 'wb').write(b'0123456789'); open(os.path.join(d, 'empty.bin'), 'wb').close()" "$RUNNER_TEMP/http"
+          nohup "$PY" test/http_server.py "$RUNNER_TEMP/http" 8765 > "$RUNNER_TEMP/http_server.log" 2>&1 &
+          echo "RECON_TEST_HTTP=http://127.0.0.1:8765" >> "$GITHUB_ENV"
       - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.version }}

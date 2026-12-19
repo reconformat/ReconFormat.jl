@@ -1,0 +1,3 @@
+# Binary test data: never converted
+*.msgpack binary
+*.bin binary
