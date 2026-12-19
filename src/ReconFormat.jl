@@ -13,11 +13,22 @@ module ReconFormat
 
 import Downloads
 import Mmap
+import Tables
+import TranscodingStreams
+using CodecBzip2: Bzip2Decompressor
+using CodecZlib: GzipDecompressor
 
 export ReconError, ReconFormatError, InvalidTransformError, HttpError, SourceChangedError
+export MissingDataError, UnsupportedCodecError, UnsupportedFilterError
 export ReconDict
 export ByteSource, BytesSource, IOSource, URLSource, bytesource, readexactly, sourcesize
 export Transform, InvTransform, AffTransform, parse_transform, apply_transform, transform_string
+export ReconFile, ReconTable, ReconObject, MeldReader, MeldTable, MeldObject
+export Wall, WallTable, WallObject, ReconColumns
+export openmeld, openwall, openrecon, refresh!, istruncated, iscorrupt, clearcache!
+export tablenames, objectnames, table, object, tableof, hasvariable, variablemetadata
+export transformof, aliasof, isavailable, readcolumn, readcolumns, rowcount, fields
+export canonical, dumpcanonical
 
 """
     ReconFormat.version() -> VersionNumber
@@ -33,5 +44,12 @@ include("msgpack.jl")
 include("source.jl")
 include("url.jl")
 include("transform.jl")
+include("codec.jl")
+include("cache.jl")
+include("common.jl")
+include("meld.jl")
+include("wall.jl")
+include("tables.jl")
+include("dump.jl")
 
 end # module

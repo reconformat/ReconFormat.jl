@@ -3,6 +3,8 @@
 
 using ReconFormat
 using Test
+import JSON
+import Tables
 
 include("helpers.jl")
 
@@ -15,6 +17,12 @@ const TEST_FILES = [
     "test_msgpack_column.jl",
     "test_transform.jl",
     "test_source.jl",
+    "test_codec.jl",
+    "test_meld.jl",
+    "test_wall.jl",
+    "test_tables.jl",
+    "test_dump.jl",
+    "test_fixtures.jl",
     "test_url.jl",
     "test_quality.jl",
 ]
