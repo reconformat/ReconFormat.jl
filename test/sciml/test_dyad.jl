@@ -109,6 +109,8 @@ end
     @test !haskey(dy, "model")
     @test d.metadata["generator"] == "ReconFormat.jl"
     @test recontable(result; strip_prefix = nothing) isa ReconDataTable
+    # :common strips every component all names share: here model.integrator1
+    @test "x" in String.(Tables.columnnames(recontable(result; strip_prefix = :common)))
     @test "model.integrator1.x" in String.(Tables.columnnames(recontable(result; strip_prefix = nothing)))
 
     # Units given by name (Dyad does not attach them to the ModelingToolkit variables)
@@ -127,7 +129,7 @@ end
         end
         # The documented path without the hook: the solution itself
         path = joinpath(dir, "sol.mld")
-        writerecon(path, Base.invokelatest(DI.rebuild_sol, result); strip_prefix = :common)
+        writerecon(path, Base.invokelatest(DI.rebuild_sol, result); strip_prefix = "model")
         openmeld(path) do r
             @test "integrator1.x" in table(r, "solution").variables
             @test !haskey(r.metadata, "dyad")

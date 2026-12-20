@@ -97,15 +97,16 @@ recognised when DyadInterface is loaded (by its UUID) and the result's type is o
 that DyadInterface's `rebuild_sol` takes. `rebuild_sol` gives the ModelingToolkit solution,
 which is written as above, with these differences:
 
-- `strip_prefix = :common` by default: an analysis' system holds the model as a subsystem, so
-  `model.tank.level` is written `tank.level` (`strip_prefix = nothing` keeps it).
+- `strip_prefix = "model"` by default: an analysis' system holds the model as a subsystem
+  named `model`, so `model.tank.level` is written `tank.level` (`strip_prefix = nothing` keeps
+  it).
 - The file's metadata has `"dyad"`: `analysis` (the result's type), `spec` (the analysis spec's
   type) and the spec's number, string and symbol fields (`stop`, `alg`, `abstol`, ...).
 - Dyad keeps units in its own model files, not in the ModelingToolkit variables, so give them
   with `units`.
 
 Without DyadInterface loaded, or for a type `rebuild_sol` does not take, convert the solution
-itself: `writerecon(dest, DyadInterface.rebuild_sol(result); strip_prefix = :common)`.
+itself: `writerecon(dest, DyadInterface.rebuild_sol(result); strip_prefix = "model")`.
 
 ## Reading back
 

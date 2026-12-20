@@ -228,13 +228,14 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
     any kind (weak or hard) and no CI job needing JuliaHub. `isdyadresult(x)`: DyadInterface
     loaded (`Base.root_module_exists` of `DYADINTERFACE`, its PkgId by UUID 99806f68-...),
     `x`'s type defined in it, and its `rebuild_sol` has a method for it (a spec is not a
-    result). `dyaddata` → `recondata(rebuild_sol(x); strip_prefix = :common, metadata =
+    result). `dyaddata` → `recondata(rebuild_sol(x); strip_prefix = "model", metadata =
     {"dyad": dyadmeta(x)})` through `invokelatest`; `dyadmeta`: `analysis` (type), `spec`
     (type) and the spec's Real/String/Symbol fields. Catch-all `recondata(x)`/`recontable(x)`
     take a Dyad result, else throw a `MethodError` (the extension hint still prints);
     `writerecon(dest, x)` (sink.jl) checks `isdyadresult` first (`writedyad` splits writer
     keywords). The SciML extension's `strip_prefix = :common` (`commonprefix`: the component
-    path shared by every variable and kept parameter, nothing if one is top level) and `units
+    path shared by every variable and kept parameter, nothing if one is top level; not Dyad's
+    default, since a model of one component would lose that component's name too) and `units
     = Dict(name => unit)` (`applyunits!`, names as written; table columns and the parameters'
     ometa) serve Dyad, whose generated code has no units on the variables (docstrings not
     parsed). Tests: `test/test_dyad.jl` (main suite: a stand-in DyadInterface package with the

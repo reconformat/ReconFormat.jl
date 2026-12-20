@@ -41,7 +41,9 @@ function dyadmeta(x)::ReconDict
     return m
 end
 
-function dyaddata(x; strip_prefix = :common, metadata = nothing, kwargs...)
+# Dyad's analyses hold the model as a subsystem named `model`: its names lose that prefix (a
+# name not starting with `model.` is kept whole)
+function dyaddata(x; strip_prefix = "model", metadata = nothing, kwargs...)
     sol = dyadsolution(x)
     fmeta = ReconDict("dyad" => dyadmeta(x))
     if metadata !== nothing
