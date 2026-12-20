@@ -5,7 +5,9 @@
 #     julia --project=docs -e 'using Pkg; Pkg.instantiate()'
 #     julia --project=docs docs/make.jl
 # The [sources] entry in docs/Project.toml (Julia 1.11 and later) uses this checkout of
-# ReconFormat. Deployment to GitHub Pages (deploydocs) comes with the first release (L8).
+# ReconFormat. In GitHub Actions, deploydocs pushes the build to the gh-pages branch (served at
+# https://reconformat.github.io/ReconFormat.jl/): pushes to main as dev/, tags vX.Y.Z as
+# vX.Y.Z/ and stable/. It authenticates with GITHUB_TOKEN; anywhere else it does nothing.
 
 using Documenter
 using ReconFormat
@@ -25,4 +27,10 @@ makedocs(;
     ],
     # Every docstring must be in the manual: a missing one fails the build
     checkdocs = :all,
+)
+
+deploydocs(;
+    repo = "github.com/reconformat/ReconFormat.jl.git",
+    devbranch = "main",
+    push_preview = false,
 )

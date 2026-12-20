@@ -10,7 +10,8 @@ plus the normative `../recon-spec/CLARIFICATIONS.md`; `../recon-spec/tools/refer
 is an executable reference. Sibling implementations: `../pyrecon` (reference), `../jrecon`
 (Java), `../crecon` (C), `../tsrecon` (TypeScript), `../mrecon` (MATLAB/Octave); each has a
 CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core, L3 readers, L4 writers,
-L5 SciML/ModelingToolkit converter, L6 Dyad analysis results; L9 codecs, read in L3 and written in L4, done).
+L5 SciML/ModelingToolkit converter, L6 Dyad analysis results; L9 codecs, read in L3 and written in L4; L8 release 0.1.0, see
+Releasing).
 
 Decisions: D8 pure Julia (`reinterpret` + `ntoh` fast paths, bzip2 via CodecBzip2.jl, HTTP
 Range via the `Downloads` stdlib; no PythonCall/JavaCall/ccall into crecon); D10 repo
@@ -285,7 +286,9 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
   gets its own JET.
 - `docs/`: Documenter.jl. `docs/Project.toml` points at this checkout with `[sources]`, which
   needs Julia 1.11+ (CI builds docs on the current release). `checkdocs = :all`: every
-  docstring must appear in the manual. Not deployed yet: `deploydocs` comes with L8.
+  docstring must appear in the manual. `deploydocs` pushes to the `gh-pages` branch with
+  `GITHUB_TOKEN` (no deploy key): main as `dev/`, tags `vX.Y.Z` as `vX.Y.Z/` and `stable/`,
+  served by GitHub Pages at https://reconformat.github.io/ReconFormat.jl/.
 
 ## Commands
 
@@ -332,5 +335,39 @@ python tools/matrix.py --writer "reference=python tools/reference_writer.py" \
 windows-latest (julia-actions setup-julia, cache, julia-buildpkg, julia-runtest; each job first
 writes the URL test files and starts `test/http_server.py` on port 8765), an `extensions` job
 (test/sciml on Julia 1.10 and 1 on Ubuntu, 1 on Windows), and a docs
-job (built, doctests run, uploaded as an artifact). Runs on every pull request whatever its
-base (stacked PRs) and on pushes to main; a new push cancels a PR's older runs.
+job (built, doctests run, uploaded as an artifact, and deployed to `gh-pages` on pushes to main
+and `v*` tags and on manual runs; `permissions: contents: write, statuses: write` for that job
+only). Runs on every pull request whatever its base (stacked PRs), on pushes to main and `v*`
+tags; a new push cancels a PR's older runs. `TagBot.yml` (JuliaRegistries/TagBot, started by
+JuliaTagBot's comment on the TagBot issue) and `CompatHelper.yml` (daily; its PRs, opened with
+`GITHUB_TOKEN`, start no CI by themselves: close and reopen one) use `GITHUB_TOKEN` only.
+
+## Releasing
+
+The version lives only in `Project.toml`; `CHANGELOG.md` lists each release.
+
+1. In a PR: set `version` in `Project.toml` (no `-DEV`), move the CHANGELOG's entries under it,
+   check every dependency, weak dependency and extra still has a `[compat]` bound (Aqua checks
+   it) and there is no `[sources]` in the root `Project.toml` (General refuses it). Merge when CI
+   (tests, extensions, docs) is green.
+2. Register it. Once only: install the JuliaRegistrator GitHub App on the reconformat
+   organisation (https://github.com/apps/julia-registrator, for this repo at least); without it,
+   sign in to https://juliahub.com/ui/Registrator (or the Registrator web UI) and register
+   `https://github.com/reconformat/ReconFormat.jl` from there. Then comment on the merge commit on
+   main (or on an issue):
+
+   ```
+   @JuliaRegistrator register
+   ```
+
+   Registrator opens a pull request on JuliaRegistries/General. A new package waits three days
+   before it is auto-merged (later versions about 15 minutes), if RegistryCI's checks pass;
+   General's reviewers may comment on the name or anything else there.
+3. When the General PR merges, JuliaTagBot comments on this repo's TagBot issue and TagBot
+   (`TagBot.yml`) tags the commit `vX.Y.Z` and makes the GitHub release. A tag pushed with
+   `GITHUB_TOKEN` starts no workflow, so deploy the release's docs (`stable/`) by hand:
+   `gh workflow run CI.yml --repo reconformat/ReconFormat.jl --ref vX.Y.Z` (Documenter deploys
+   tags on `workflow_dispatch`). An SSH deploy key (public half as a write deploy key, private
+   half base64 in a `DOCUMENTER_KEY` secret, passed to TagBot as `ssh:`) would make TagBot's push
+   start CI on its own.
+4. Set `version` to the next `X.Y.Z-DEV` on main if work continues before the next release.

@@ -6,6 +6,9 @@ name: CI
 on:
   push:
     branches: [main]
+    # Release tags (vX.Y.Z): the docs job deploys them as stable/. Tags TagBot pushes with
+    # GITHUB_TOKEN do not start workflows: run this one by hand on the tag (CLAUDE.md, Releasing)
+    tags: ['v*']
   # Every pull request, whatever its base: stacked PRs (based on another PR's branch) get CI too
   pull_request:
   workflow_dispatch:
@@ -80,6 +83,11 @@ jobs:
     name: Documentation
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # deploydocs pushes to the gh-pages branch with GITHUB_TOKEN (and sets a commit status) on
+    # pushes to main and tags and on workflow_dispatch; on pull requests it only builds
+    permissions:
+      contents: write
+      statuses: write
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -88,8 +96,10 @@ jobs:
       - uses: julia-actions/cache@v3
       - name: Install the docs environment
         run: julia --project=docs -e 'using Pkg; Pkg.instantiate()'
-      - name: Build the docs (doctests included; not deployed until the first release, L8)
+      - name: Build the docs (doctests included) and deploy them to gh-pages
         run: julia --project=docs docs/make.jl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v7
         with:
           name: docs
