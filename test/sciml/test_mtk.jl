@@ -47,7 +47,7 @@ end
         resistor.i ~ capacitor.i,
         vout ~ capacitor.v,
         neg ~ -capacitor.v,
-        shifted ~ 2 * capacitor.v + 1,
+        shifted ~ 2 * capacitor.v,
     ]
     return System(eqs, tu, vars, pars; systems = [resistor, capacitor], name)
 end
@@ -98,7 +98,7 @@ meta(t, name) = ReconFormat.datacolumn(t, name).metadata
     if kinds["capacitor.v"] == "unknown"
         @test aliasof(t, "vout") == "capacitor.v" && transformof(t, "vout") === nothing
         @test transformof(t, "neg") == "inv"
-        @test transformof(t, "shifted") == "aff(2.0,1.0)"
+        @test transformof(t, "shifted") == "aff(2.0,0.0)"
     end
 
     # Parameters, with their units and descriptions in the object's metadata
@@ -151,9 +151,9 @@ end
 
 @testset "ModelingToolkit DAE" begin
     t, D = ModelingToolkit.t_nounits, ModelingToolkit.D_nounits
-    @variables x(t) = 1.0 [description = "State"] y(t) [guess = 0.5, description = "Algebraic"]
+    @variables x(t) = 1.0 [description = "State"] y(t) [guess = 0.5, description = "Algebraic"] z(t)
     @parameters k = 2.0
-    @named dae = System([D(x) ~ -k * x + y, 0 ~ y^3 + y - x], t)
+    @named dae = System([D(x) ~ -k * x + y, 0 ~ y^3 + y - x, z ~ 2x + 1], t)
     sys = mtkcompile(dae)
     sol = solve(ODEProblem(sys, [], (0.0, 1.0)), Rodas5P())
     tt = recontable(sol)
@@ -162,6 +162,9 @@ end
     y, x = column(tt, "y"), column(tt, "x")
     @test maximum(abs.(y .^ 3 .+ y .- x)) < 1.0e-5
     @test meta(tt, "y")["desc"] == "Algebraic"
+    # An alias with an offset (no units here: a unitless constant would fail the unit check)
+    @test column(tt, "z") ≈ 2 .* sol[sys.x] .+ 1
+    @test aliasof(tt, "z") == "x" && transformof(tt, "z") == "aff(2.0,1.0)"
     @test !haskey(meta(tt, "time"), "units")
     @test last(recondata(sol).objects[1]).fields["k"] == 2.0
 end
