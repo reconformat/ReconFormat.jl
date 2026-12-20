@@ -88,8 +88,10 @@ A table's metadata and its columns' metadata, for tables that have them through 
 (`DataFrames.metadata` and `colmetadata`), are written as the table's `tmeta` and its
 variables' `vmeta`. Tables are written in the order given.
 """
-function writerecon(dest, table; name::AbstractString = "data", kwargs...)
-    return writerecon(dest, String(name) => table; kwargs...)
+function writerecon(dest, table; name::Union{AbstractString,Nothing} = nothing, kwargs...)
+    # A Dyad analysis result (dyad.jl) is converted through its solution
+    isdyadresult(table) && return writedyad(dest, table; name = something(name, "solution"), kwargs...)
+    return writerecon(dest, String(something(name, "data")) => table; kwargs...)
 end
 
 function writerecon(dest, tables::Pair...; format::Union{Symbol,Nothing} = nothing,

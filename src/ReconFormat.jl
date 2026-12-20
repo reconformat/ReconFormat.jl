@@ -60,6 +60,7 @@ include("tables.jl")
 include("dump.jl")
 include("writer.jl")
 include("data.jl")
+include("dyad.jl")
 include("sink.jl")
 include("scenario.jl")
 

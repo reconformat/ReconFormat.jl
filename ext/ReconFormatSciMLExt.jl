@@ -9,7 +9,7 @@ module ReconFormatSciMLExt
 
 using ReconFormat
 using ReconFormat: ReconDataColumn, ReconDict, symbolmeta, systemname, keepparameter,
-    observedaliases, timeseries, transform_string, AffTransform, InvTransform
+    observedaliases, timeseries, transform_string, unitstring, datacolumns, AffTransform, InvTransform
 import ReconFormat: recondata, recontable, todiffeqarray, writerecon
 import RecursiveArrayTools
 import SciMLBase
@@ -40,6 +40,61 @@ end
 
 normprefix(::Nothing) = nothing
 normprefix(p::AbstractString) = isempty(p) ? nothing : String(rstrip(p, '.'))
+normprefix(p::Symbol) = p === :common ? :common : normprefix(String(p))
+
+# strip_prefix = :common: the components every variable and parameter is in (the "model" of
+# a Dyad analysis, whose system holds the model as a subsystem), or nothing
+function commonprefix(sol, sys)
+    common = nothing
+    syms = Any[]
+    append!(syms, SII.all_variable_symbols(sol))
+    for p in SII.parameter_symbols(sol)
+        keepparameter(sys, p) && push!(syms, p)
+    end
+    for x in syms
+        c = component(columnname(rawname(x), nothing))
+        c === nothing && return nothing
+        parts = split(c, '.')
+        if common === nothing
+            common = parts
+        else
+            n = 0
+            while n < min(length(common), length(parts)) && common[n+1] == parts[n+1]
+                n += 1
+            end
+            common = common[1:n]
+        end
+        isempty(common) && return nothing
+    end
+    return common === nothing ? nothing : join(common, ".")
+end
+
+resolveprefix(sol, sys, p) = p === :common ? commonprefix(sol, sys) : p
+
+# units = Dict(name => unit), by the names as written: replaces the variables' and parameters'
+# units (Dyad, for one, does not attach units to the ModelingToolkit variables)
+function applyunits!(tables, objects, units)
+    units === nothing && return nothing
+    given = Dict{String,String}()
+    for (k, v) in pairs(units)
+        u = unitstring(v)
+        u === nothing || (given[String(k)] = u)
+    end
+    isempty(given) && return nothing
+    for (_, t) in tables, c in datacolumns(t)
+        u = get(given, c.name, nothing)
+        u === nothing || (c.metadata["units"] = u)
+    end
+    for (_, o) in objects
+        for k in keys(o.fields)
+            u = get(given, k, nothing)
+            u === nothing && continue
+            haskey(o.metadata, "units") || (o.metadata["units"] = ReconDict())
+            o.metadata["units"][k] = u
+        end
+    end
+    return nothing
+end
 
 # ---------------------------------------------------------------- the system
 
@@ -279,13 +334,15 @@ end
 # ---------------------------------------------------------------- the public functions
 
 function recondata(sol::Solution; name::AbstractString = "solution", saveat = nothing,
-    observed::Bool = true, parameters::Bool = true, strip_prefix = nothing, metadata = nothing)
+    observed::Bool = true, parameters::Bool = true, strip_prefix = nothing, units = nothing,
+    metadata = nothing)
     return solutiondata(sol, String(name), "parameters", saveat, observed, parameters,
-        normprefix(strip_prefix), metadata)
+        normprefix(strip_prefix), units, metadata)
 end
 
-function solutiondata(sol, name::String, objname::String, saveat, observed, parameters, prefix, metadata)
+function solutiondata(sol, name::String, objname::String, saveat, observed, parameters, prefix, units, metadata)
     sys = systemof(sol)
+    prefix = resolveprefix(sol, sys, prefix)
     tables = Pair{String,ReconDataTable}[name => ReconDataTable(ReconDict(), maintable(sol, sys, saveat, observed, prefix))]
     append!(tables, discretetables(sol, sys, prefix, name))
     objects = Pair{String,ReconDataObject}[]
@@ -293,6 +350,7 @@ function solutiondata(sol, name::String, objname::String, saveat, observed, para
         fields, meta = parametersobject(sol, sys, prefix)
         isempty(fields) || push!(objects, objname => ReconDataObject(fields, meta))
     end
+    applyunits!(tables, objects, units)
     fmeta = filemeta(sol, sys)
     if metadata !== nothing
         for (k, v) in pairs(metadata)
@@ -304,14 +362,14 @@ end
 
 function recondata(sol::SciMLBase.AbstractEnsembleSolution; name::AbstractString = "solution",
     saveat = nothing, observed::Bool = true, parameters::Bool = true, strip_prefix = nothing,
-    metadata = nothing)
+    units = nothing, metadata = nothing)
     tables = Pair{String,ReconDataTable}[]
     objects = Pair{String,ReconDataObject}[]
     fmeta = ReconDict()
     for (i, s) in enumerate(sol.u)
         s isa Solution || throw(ArgumentError("trajectory $i of the ensemble is a $(typeof(s)), not a time series solution"))
         d = solutiondata(s, "$(name)_$i", "parameters_$i", saveat, observed, parameters,
-            normprefix(strip_prefix), nothing)
+            normprefix(strip_prefix), units, nothing)
         append!(tables, d.tables)
         append!(objects, d.objects)
         if i == 1
