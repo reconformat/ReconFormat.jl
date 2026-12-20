@@ -281,15 +281,17 @@ function unitstring(u)::Union{String,Nothing}
     for tok in tokens
         m = match(r"^([^\s\^⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+)(?:\^\(?(-?\d+)\)?|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))?$", tok)
         m === nothing && return String(printed)
-        e = if m[2] !== nothing
-            parse(Int, m[2])
-        elseif m[3] !== nothing
-            parse(Int, map(c -> SUPERSCRIPT_DIGITS[c], m[3]))
+        base, ascii, super = m.captures
+        base === nothing && return String(printed)
+        e = if ascii !== nothing
+            parse(Int, ascii)
+        elseif super !== nothing
+            parse(Int, map(c -> SUPERSCRIPT_DIGITS[c], super))
         else
             1
         end
         e == 0 && continue
-        push!(e > 0 ? num : den, abs(e) == 1 ? String(m[1]) : string(m[1], abs(e)))
+        push!(e > 0 ? num : den, abs(e) == 1 ? String(base) : string(base, abs(e)))
     end
     n = isempty(num) ? "1" : join(num, ".")
     isempty(den) && return n
