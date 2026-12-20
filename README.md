@@ -4,8 +4,8 @@
 
 The Julia package `ReconFormat`: read and write [recon](https://github.com/reconformat/recon-spec)
 simulation results (wall and meld files), from local files or over HTTP, in Julia. Compressed
-melds are decompressed with CodecZlib.jl (gzip) and CodecBzip2.jl (bzip2, for older files),
-which bring their prebuilt zlib and libbzip2.
+melds are read with CodecZlib.jl (gzip) and CodecBzip2.jl (bzip2, for older files), which bring
+their prebuilt zlib and libbzip2, and written with gzip.
 
 **Status:** in development and not yet registered. Nothing here is a stable API yet. See
 [Plan](#plan) for what is done.
@@ -58,6 +58,34 @@ The core the readers are built on is public too: byte sources (`bytesource`, `re
 offset, n)` with 0-based offsets, `URLSource` with HTTP `Range`), the msgpack decoder and
 encoder (`ReconFormat.MsgPack`), and transforms (`parse_transform`, `apply_transform`).
 
+## Writing
+
+```julia
+using ReconFormat, DataFrames
+
+df = DataFrame(time = [0.0, 0.5, 1.0], x = [1.5, missing, 3.0])
+writerecon("results.mld", df; name = "T", compress = :gzip)   # any Tables.jl table; .wll → a wall
+
+MeldWriter("run.mld"; compress = :gzip) do w        # or WallWriter("run.wll")
+    t = addtable!(w, "T")
+    addsignal!(t, "time"; metadata = Dict("units" => "s"))
+    addsignal!(t, "x")
+    addalias!(t, "minus_x", "x"; transform = "inv")  # stored once, with its transform
+    finalize!(w)                                     # declarations end; the header is written
+    writecolumn!(t, "time", [0.0, 0.5])              # walls: addrow!(t, row), addrows!(t, rows)
+    writecolumn!(t, "x", [1.5, 2.5])
+end
+
+wall2meld("running.wll", "results.mld"; compress = :gzip)
+```
+
+Values keep their types (`Float32` stays float 32, integers stay integers); `missing` is written
+as nil, which readers return as `nothing`. Compressed melds are written with gzip, with the
+shuffle filter on float columns by default; bzip2 is read but not written. A wall is readable
+(and `refresh!`-able) while it is being written; a meld's offsets are 9-byte placeholders
+rewritten at `close`, so melds may pass 4 GiB. `bin/recon-write.jl` is the writer recon-spec's
+read/write matrix runs.
+
 ## Plan
 
 The work is phase L of the recon modernisation plan:
@@ -67,11 +95,11 @@ The work is phase L of the recon modernisation plan:
 | L1 | Scaffold: package, tests with Aqua.jl and JET.jl, CI, Documenter.jl docs | done |
 | L2 | Core: msgpack decode and encode, byte sources (file, memory, URL with `Range`), transforms | done |
 | L3 | Readers: `openmeld`, `openwall`, Tables.jl sources | done |
-| L4 | Writers: `WallWriter`, `MeldWriter`, `wall2meld`, a Tables.jl sink | |
+| L4 | Writers: `WallWriter`, `MeldWriter`, `wall2meld`, a Tables.jl sink (`writerecon`) | done |
 | L5 | SciML / ModelingToolkit converter (package extension) | |
 | L6 | Dyad converter | |
 | L8 | Conformance, docs deployment, registration in General | |
-| L9 | Codecs: gzip and the shuffle filter (D12), unknown codecs refused | reading done (L3); writing with L4 |
+| L9 | Codecs: gzip and the shuffle filter (D12), unknown codecs refused | done (reading L3, writing L4) |
 
 ## Other implementations
 

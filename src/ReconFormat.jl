@@ -11,12 +11,13 @@ The format is specified in recon-spec's `SPEC.md` and the normative `CLARIFICATI
 """
 module ReconFormat
 
+import DataAPI
 import Downloads
 import Mmap
 import Tables
 import TranscodingStreams
 using CodecBzip2: Bzip2Decompressor
-using CodecZlib: GzipDecompressor
+using CodecZlib: GzipCompressor, GzipDecompressor
 
 export ReconError, ReconFormatError, InvalidTransformError, HttpError, SourceChangedError
 export MissingDataError, UnsupportedCodecError, UnsupportedFilterError
@@ -29,6 +30,10 @@ export openmeld, openwall, openrecon, refresh!, istruncated, iscorrupt, clearcac
 export tablenames, objectnames, table, object, tableof, hasvariable, variablemetadata
 export transformof, aliasof, isavailable, readcolumn, readcolumns, rowcount, fields
 export canonical, dumpcanonical
+export ReconWriter, TableWriter, ObjectWriter, WallWriter, MeldWriter
+export WallTableWriter, MeldTableWriter, WallObjectWriter, MeldObjectWriter
+export addtable!, addsignal!, addalias!, addobject!, finalize!, addrow!, addrows!, addfields!
+export writecolumn!, wall2meld, writerecon
 
 """
     ReconFormat.version() -> VersionNumber
@@ -51,5 +56,8 @@ include("meld.jl")
 include("wall.jl")
 include("tables.jl")
 include("dump.jl")
+include("writer.jl")
+include("sink.jl")
+include("scenario.jl")
 
 end # module

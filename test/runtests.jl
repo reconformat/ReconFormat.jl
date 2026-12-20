@@ -23,6 +23,9 @@ const TEST_FILES = [
     "test_tables.jl",
     "test_dump.jl",
     "test_fixtures.jl",
+    "test_writers.jl",
+    "test_rewrite.jl",
+    "test_sink.jl",
     "test_url.jl",
     "test_quality.jl",
 ]

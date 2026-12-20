@@ -465,3 +465,11 @@ rowcount(t::WallTable) = lock(() -> t.rows, t.lock)
 fields(o::WallObject) = lock(() -> deepcopy(o.current), o.lock)
 
 isavailable(::WallObject) = true
+
+# A signal's values as stored, for wall2meld: not narrowed, so an integer stays an integer in a
+# column of floats, and float 32 stays float 32 (a copy)
+function storedcolumn(t::WallTable, s::AbstractString)::AbstractVector
+    k = entry(t, s).index
+    k > 0 || throw(ArgumentError("$(t.name).$s is not a signal"))
+    return lock(() -> copy(typed(t.builders[k])), t.lock)
+end

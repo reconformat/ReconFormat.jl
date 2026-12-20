@@ -9,8 +9,8 @@ simulation-results formats (wall and meld). The format is specified in `../recon
 plus the normative `../recon-spec/CLARIFICATIONS.md`; `../recon-spec/tools/reference_reader.py`
 is an executable reference. Sibling implementations: `../pyrecon` (reference), `../jrecon`
 (Java), `../crecon` (C), `../tsrecon` (TypeScript), `../mrecon` (MATLAB/Octave); each has a
-CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core, L3 readers with the
-reading half of L9 done).
+CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core, L3 readers, L4 writers;
+L9 codecs, read in L3 and written in L4, done).
 
 Decisions: D8 pure Julia (`reinterpret` + `ntoh` fast paths, bzip2 via CodecBzip2.jl, HTTP
 Range via the `Downloads` stdlib; no PythonCall/JavaCall/ccall into crecon); D10 repo
@@ -21,7 +21,8 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
 
 - `src/ReconFormat.jl`: the module, its exports and includes. `ReconFormat.version()` is
   `pkgversion` (the version lives only in `Project.toml`). Dependencies: the stdlibs
-  `Downloads` and `Mmap`, Tables.jl, CodecZlib.jl (gzip), CodecBzip2.jl (bzip2) and
+  `Downloads` and `Mmap`, Tables.jl, DataAPI.jl (table and column metadata for `writerecon`; Tables
+  depends on it already), CodecZlib.jl (gzip), CodecBzip2.jl (bzip2) and
   TranscodingStreams.jl (their low-level codec API). bzip2 is a normal dependency, not a
   package extension: an extension's weak dependency cannot be loaded from the package's own
   environment, so `bin/recon-dump.jl` (and users opening legacy files) would need another
@@ -141,12 +142,73 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
     back as integers; Float32 widened; NaN/Infinity/-Infinity as Python's json; only `"`, `\\`
     and < 0x20 escaped; non-string keys as Python's json writes them), `dump_main(args)` for
     `bin/recon-dump.jl` (exit 0, 1 unreadable, 2 usage; a truncated wall warns on stderr).
+- Writers (L4, with the writing half of L9), siblings' semantics (tsrecon's `write.ts`, mrecon's
+  classes):
+  - `src/writer.jl`: abstract `ReconWriter`/`TableWriter`/`ObjectWriter`. Three stages: declare
+    (`addtable!`, `addobject!`, `addsignal!(t, name; metadata)`, `addalias!(t, name, of;
+    transform, metadata)`), `finalize!` (writes the header), data, `close`. `VariableDecl`
+    (`of` = nothing for a signal). Checks: names non-empty valid UTF-8 strings (Symbols
+    accepted); 4.1 tables+objects one namespace (`claim!`), 4.2 variables; aliases of declared
+    signals only; `checktransform` (string checked with `parse_transform`, `""` = none, never
+    written; a `Transform` via `transform_string`); `checkmetadata` → `ReconDict` with String
+    keys (Symbols converted, others refused), encoded once to refuse what msgpack cannot hold.
+    Wrong arguments `ArgumentError`, wrong stage `InvalidStateException` (state `:defining`,
+    `:writing`, `:closed`). `destination`: a path is opened (and closed by the writer), an IO
+    is left open. Do-block constructors (`withwriter`): if `f` throws, `close(w; allowmissing =
+    true)` and rethrow. fmeta/tmeta/vmeta always written (vmeta: only variables given
+    metadata); walls `sigs`/`als` always; melds `comp` always (`false` or `"gzip"`).
+  - `WallWriter(dest; metadata, flushbytes = 64 KiB)`: entries encoded into `scratch` (a
+    refused entry leaves nothing, 9.3), appended to `pending`, written and `flush`ed to the IO
+    at `flushbytes` (0 = every entry) or `flush(w)`, so readers see flushed rows. `addrow!`
+    (vector/tuple in signal order, or named tuple/dict by name: every signal, nothing else),
+    `addrows!` (matrix rows as views, a Tables.jl table by column name via `signalcolumns`, or
+    any iterable of rows), `addfields!` (one field entry per call).
+  - `MeldWriter(dest; metadata, compress = :none|:gzip, shuffle = compress !== :none)`: the IO
+    must be seekable. `finalize!` writes the header with every `i`/`l` as `PLACEHOLDER`
+    (fixstr `"????????"`, 9 bytes, not an integer: an unclosed file reads as missing, 6.4),
+    reserving `"f": "shuffle"` on every variable when shuffling. `writecolumn!` once per signal,
+    one length per table; the block is written at once at `position(io)` (so a test can `seek`
+    past 4 GiB, as pyrecon's test_large does); `Location(offset, length, shuffled)`. Shuffled:
+    non-empty columns whose values are all Float64 or all Float32 (`floatcolumn`; empty columns
+    never). `addfields!` merges into the object's map (5.1.5), written as its block at `close`
+    (an object never given fields is `{}`; siblings write objects once instead). `close`:
+    unwritten signals → `InvalidStateException` unless `allowmissing` (header then left with
+    placeholders); else object blocks, header rebuilt with `UInt64Field` (always `cf` + 8
+    bytes), the `f` dropped where not shuffled (aliases follow their signal), length field
+    rewritten, zeros up to the old reserved end (6.2, 6.3), IO positioned at the end.
+  - `src/codec.jl` (writing): `gzip_member` (CodecZlib `GzipCompressor` level 6; zlib writes
+    mtime 0 and no name, byte 10 (OS) set to 255 as Python's gzip and crecon), `shuffle_column`
+    (array header, marker plane, then big-endian byte planes taken by shifting the native
+    integer, so endianness-free). bzip2 is not written (D12: writers that compress SHOULD write
+    gzip; as tsrecon and mrecon).
+  - `src/sink.jl`: `wall2meld(wall, dest; compress, shuffle)` (a `Wall` or anything `openwall`
+    opens): signals written from `storedcolumn` (wall.jl: the builder's values un-narrowed, so
+    an Int64 among floats stays an integer and Float32 stays float 32), cut to the shortest
+    column; aliases of no signal or with invalid (or non-string) transforms left out with a
+    `@warn`; objects' merged fields. `writerecon(dest, table; name = "data")` /
+    `writerecon(dest, name => table, ...; format (:meld/:wall, default by `.wll`), metadata,
+    objects, compress, shuffle, flushbytes)`: each column a signal; table and column metadata
+    through DataAPI.jl (`metadata`/`colmetadata`, keys sorted) → tmeta/vmeta.
+  - `src/scenario.jl`: `write_scenario` and `write_main(args)` for `bin/recon-write.jl`, the
+    S3 read/write matrix writer (`SCENARIO.msgpack OUT`, `.wll` → wall; exit 0, 1 failed, 2
+    usage; never 3: float32 scenarios are written as Float32 values).
+  - `missing` and `nothing` are written as nil (readers return `nothing`).
 - `test/runtests.jl` includes `helpers.jl` (`caught`, `errkind`, `hexbytes`, `widen32`,
   `check_source`: the contract every source keeps) then each `test/test_*.jl` (one testset
   each); `RECON_TEST_ONLY=name` runs only `test_name.jl`. `helpers.jl` also has `buildmeld`
   (tables of `(name, block, toff extras)`, a block object given twice is stored once, header
   length iterated to a fixed point), `buildwall`/`wallentry`, `CountingSource` (counts reads),
-  `shuffled` (a test shuffler), `jsonmatch`/`checksmatch` (recon-spec's compare.py). `test_quality.jl` runs Aqua.jl
+  `shuffled` (a test shuffler), `jsonmatch`/`checksmatch` (recon-spec's compare.py), and for the
+  writers `rawheader`, `meldbytes`/`wallbytes` (a do-block written to an IOBuffer), `quiet`
+  (logging off). `test_writers.jl` (round trips, flushing a growing wall read mid-write, gzip and
+  the shuffle at n = 0/1/15/16/70 000, header shrink + zero padding, offsets past 4 GiB through a
+  `SparseIO`/`SparseSource` that store only the bytes written, missing data, misuse),
+  `test_rewrite.jl` (every fixture rewritten: walls as walls and through `wall2meld`, melds as
+  signals, each uncompressed/gzip/gzip without shuffle, compared with expected.json; with
+  `RECON_TEST_PYTHON` set to a Python with msgpack, `RECON_SPEC` (default `../recon-spec`)'s
+  `reference_reader.py` reads written files), `test_sink.jl` (`writerecon` round trips through
+  DataFrames with missing/Int/Float32/Bool/String columns and metadata, `write_main`).
+  `test_quality.jl` runs Aqua.jl
   (`Aqua.test_all`) and JET.jl (`JET.test_package`, this package's modules only).
 - `test/data/msgpack_corpus.msgpack` (from `make_msgpack_corpus.py`, seeded; regenerate with
   the pyvenv's python): ~800 random msgpack inputs in every format (non-canonical ones, invalid
@@ -177,6 +239,11 @@ julia --project=docs -e 'using Pkg; Pkg.instantiate()'
 julia --project=docs docs/make.jl
 # recon-spec's checker, from ../recon-spec (MSYS_NO_PATHCONV=1 in Git Bash; ~2 min, Julia starts per fixture):
 python tools/check.py julia --startup-file=no --project=../ReconFormat.jl ../ReconFormat.jl/bin/recon-dump.jl
+# The S3 read/write matrix, from ../recon-spec (MSYS_NO_PATHCONV=1; ~3 min):
+python tools/matrix.py --writer "reference=python tools/reference_writer.py" \
+  --writer "julia=julia --startup-file=no --project=../ReconFormat.jl ../ReconFormat.jl/bin/recon-write.jl" \
+  --reader "reference=python tools/reference_reader.py" \
+  --reader "julia=julia --startup-file=no --project=../ReconFormat.jl ../ReconFormat.jl/bin/recon-dump.jl"
 ```
 
 ### Local machine notes

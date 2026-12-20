@@ -174,3 +174,25 @@ function checksmatch(checks, actual)
     end
     return true
 end
+
+# Written files (test_writers.jl, test_rewrite.jl, test_sink.jl)
+using ReconFormat: MsgPack
+# The header of a meld or wall in bytes: (header map, its length)
+function rawheader(b::Vector{UInt8})
+    n = Int(ntoh(reinterpret(UInt32, b[15:18])[1]))
+    return MsgPack.decode(b[19:18+n]), n
+end
+
+function meldbytes(f; kwargs...)
+    io = IOBuffer()
+    MeldWriter(f, io; kwargs...)
+    return take!(io)
+end
+
+function wallbytes(f; kwargs...)
+    io = IOBuffer()
+    WallWriter(f, io; kwargs...)
+    return take!(io)
+end
+
+quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
