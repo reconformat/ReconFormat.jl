@@ -53,9 +53,10 @@ any table; `metadata` is added to the file's):
   metadata: `units` (when the variable has one), `desc` (its description), `min`/`max` (finite
   bounds) and `causality` (`"input"` or `"output"`). Time has `desc` `"Time"` and the units of
   the independent variable (`"s"` for ModelingToolkit's `t` with DynamicQuantities loaded).
-- **Units** are written in Modelica's syntax: `V`, `m/s`, `kg.m2`, `W/(m2.K)`. A unit with a
-  scale that is not a named unit (DynamicQuantities' `u"km/h"` is `0.2777... m s⁻¹`) is
-  written as it prints; use `us"km/h"` to keep the name.
+- **Units** are written in Modelica's syntax: `m/s`, `kg.m2`, `W/(m2.K)`. ModelingToolkit
+  takes DynamicQuantities' SI units (`u"V"`), which keep only base dimensions, so a volt is
+  written `m2.kg/(s3.A)` and an ohm `m2.kg/(s3.A2)`; a unit given as a string is written as it
+  is. A unit with a scale (`u"km/h"` is `0.2777... m s⁻¹`) is written as it prints.
 - **Aliases**: an observed variable whose equation is an unknown times a constant plus a
   constant (`vout ~ capacitor.v`, `neg ~ -capacitor.v`, `y ~ 2x + 1`) is written as an alias of
   that unknown, stored once (transform none, `inv`, or `aff(2.0,1.0)`). The equations are read

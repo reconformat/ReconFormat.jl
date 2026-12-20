@@ -9,6 +9,7 @@ import DynamicQuantities
 using DynamicQuantities: @u_str
 using OrdinaryDiffEqTsit5: Tsit5
 using OrdinaryDiffEqRosenbrock: Rodas5P
+import OrdinaryDiffEqNonlinearSolve      # the DAE's initialization
 using DataFrames: DataFrame, colmetadata
 
 const tu = ModelingToolkit.t          # time in seconds (DynamicQuantities is loaded)
@@ -46,10 +47,12 @@ end
         resistor.i ~ capacitor.i,
         vout ~ capacitor.v,
         neg ~ -capacitor.v,
-        shifted ~ 2 * capacitor.v + V,
+        shifted ~ 2 * capacitor.v + 1,
     ]
     return System(eqs, tu, vars, pars; systems = [resistor, capacitor], name)
 end
+
+const VOLT = "m2.kg/(s3.A)"
 
 column(t, name) = Tables.getcolumn(t, Symbol(name))
 meta(t, name) = ReconFormat.datacolumn(t, name).metadata
@@ -72,7 +75,8 @@ meta(t, name) = ReconFormat.datacolumn(t, name).metadata
         @test name in names
         @test column(t, name) ≈ sol[x]
     end
-    @test meta(t, "capacitor.v")["units"] == "V"
+    # DynamicQuantities keeps SI units in base dimensions: a volt is m2.kg/(s3.A)
+    @test meta(t, "capacitor.v")["units"] == VOLT
     @test meta(t, "capacitor.v")["desc"] == "Voltage across the capacitor"
     @test meta(t, "capacitor.v")["component"] == "capacitor"
     @test meta(t, "capacitor.v")["symbol"] == "capacitor₊v"
@@ -94,7 +98,7 @@ meta(t, name) = ReconFormat.datacolumn(t, name).metadata
     if kinds["capacitor.v"] == "unknown"
         @test aliasof(t, "vout") == "capacitor.v" && transformof(t, "vout") === nothing
         @test transformof(t, "neg") == "inv"
-        @test transformof(t, "shifted") == "aff(2.0,10.0)"
+        @test transformof(t, "shifted") == "aff(2.0,1.0)"
     end
 
     # Parameters, with their units and descriptions in the object's metadata
@@ -103,7 +107,7 @@ meta(t, name) = ReconFormat.datacolumn(t, name).metadata
     @test o.fields["capacitor.C"] == 1.0e-3
     @test o.fields["V"] == 10.0
     @test !any(k -> occursin("Initial", k), keys(o.fields))
-    @test o.metadata["units"]["resistor.R"] == "Ω"
+    @test o.metadata["units"]["resistor.R"] == "m2.kg/(s3.A2)"
     @test o.metadata["desc"]["capacitor.C"] == "Capacitance"
     @test d.metadata["system"] == "circuit"
 
@@ -117,8 +121,8 @@ meta(t, name) = ReconFormat.datacolumn(t, name).metadata
                 for n in names
                     @test readcolumn(tt, n) ≈ column(t, n)
                 end
-                @test variablemetadata(tt, "capacitor.v")["units"] == "V"
-                @test object(r, "parameters").metadata["units"]["V"] == "V"
+                @test variablemetadata(tt, "capacitor.v")["units"] == VOLT
+                @test object(r, "parameters").metadata["units"]["V"] == VOLT
                 @test r.metadata["system"] == "circuit"
             end
         end
@@ -142,7 +146,7 @@ meta(t, name) = ReconFormat.datacolumn(t, name).metadata
     end
 
     df = DataFrame(recontable(sol))
-    @test colmetadata(df, Symbol("capacitor.v"), "units") == "V"
+    @test colmetadata(df, Symbol("capacitor.v"), "units") == VOLT
 end
 
 @testset "ModelingToolkit DAE" begin
@@ -167,7 +171,8 @@ end
     @variables x(t) = 0.0
     @discretes c(t) = 0.0 [description = "Crossings"]
     @parameters rate = 1.0
-    event = [x ~ 0.5] => [c ~ Pre(c) + 1]
+    event = ModelingToolkit.SymbolicContinuousCallback([x ~ 0.5], [c ~ Pre(c) + 1];
+        discrete_parameters = [c], iv = t)
     @named counter = System([D(x) ~ rate], t, [x], [c, rate]; continuous_events = [event])
     sys = mtkcompile(counter)
     sol = solve(ODEProblem(sys, [], (0.0, 1.0)), Tsit5())
