@@ -1,0 +1,11 @@
+# The package's resolved environment is not committed (a library's dependencies are resolved
+# by whoever installs it); nor are the docs' or the tests'.
+Manifest.toml
+Manifest-v*.toml
+/docs/build/
+/docs/Manifest*.toml
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+lcov.info
+.vscode/
