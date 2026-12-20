@@ -1,3 +1,7 @@
 # Binary test data: never converted
 *.msgpack binary
 *.bin binary
+*.mld binary
+*.wll binary
+# Conformance fixtures are copied byte for byte from recon-spec
+test/fixtures/** -text

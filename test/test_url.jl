@@ -3,7 +3,8 @@
 
 # Needs a server: RECON_TEST_HTTP is its base URL, serving test/http_server.py's modes over a
 # folder holding data.bin (bytes (7i + 3) mod 251 for i = 0..199999), small.bin ("0123456789")
-# and empty.bin. CI starts one; without it these tests are skipped.
+# and empty.bin, and a copy of test/fixtures under fixtures/. CI starts one; without it these
+# tests are skipped.
 
 const HTTP_BASE = get(ENV, "RECON_TEST_HTTP", "")
 
@@ -96,6 +97,32 @@ const HTTP_BASE = get(ENV, "RECON_TEST_HTTP", "")
             # Headers are sent (the server ignores them)
             src = URLSource(url("range", "small.bin"); headers = ["Authorization" => "Bearer x"])
             @test read(src, 0, 10) == small
+        end
+
+        # The readers over HTTP: CI serves test/fixtures under fixtures/
+        @testset "readers" begin
+            fixture(name) = joinpath(@__DIR__, "fixtures", name)
+            expected(name) = JSON.parse(read(fixture(name * "/expected.json"), String))
+            for (name, file) in [("meld-gzip-shuffle", "shuffle.mld"), ("meld-compressed", "compressed.mld"),
+                ("meld-float64", "float64.mld"), ("wall-full", "full.wll"), ("wall-truncated-entry", "truncated-entry.wll")]
+                for mode in ("range", "norange", "short")
+                    u = url(mode, "fixtures/$name/$file")
+                    @test jsonmatch(expected(name), JSON.parse(dumpcanonical(u)))
+                end
+            end
+            # A meld costs a request for the header (two when it is larger than the 64 KiB
+            # prefetch) and one per run of neighbouring columns
+            r = openmeld(url("range", "fixtures/legacy-pyrecon-py2-meld/fullRobot.mld"))
+            opened = r.source.requests
+            @test opened <= 2
+            t = r.tables[1]
+            cols = readcolumns(t)
+            @test length(cols) == length(t.variables)
+            @test r.source.requests - opened == 1
+            close(r)
+            @test openrecon(w -> istruncated(w), url("range", "fixtures/wall-truncated-entry/truncated-entry.wll"))
+            @test_throws HttpError openmeld(url("status", "404"))
+            @test errkind(() -> openrecon(url("range", "fixtures/error-bad-identifier/bad-identifier.mld"))) == :identifier
         end
     end
 end

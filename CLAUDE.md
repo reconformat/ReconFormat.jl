@@ -9,7 +9,8 @@ simulation-results formats (wall and meld). The format is specified in `../recon
 plus the normative `../recon-spec/CLARIFICATIONS.md`; `../recon-spec/tools/reference_reader.py`
 is an executable reference. Sibling implementations: `../pyrecon` (reference), `../jrecon`
 (Java), `../crecon` (C), `../tsrecon` (TypeScript), `../mrecon` (MATLAB/Octave); each has a
-CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core done).
+CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core, L3 readers with the
+reading half of L9 done).
 
 Decisions: D8 pure Julia (`reinterpret` + `ntoh` fast paths, bzip2 via CodecBzip2.jl, HTTP
 Range via the `Downloads` stdlib; no PythonCall/JavaCall/ccall into crecon); D10 repo
@@ -20,13 +21,20 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
 
 - `src/ReconFormat.jl`: the module, its exports and includes. `ReconFormat.version()` is
   `pkgversion` (the version lives only in `Project.toml`). Dependencies: the stdlibs
-  `Downloads` and `Mmap` only.
+  `Downloads` and `Mmap`, Tables.jl, CodecZlib.jl (gzip), CodecBzip2.jl (bzip2) and
+  TranscodingStreams.jl (their low-level codec API). bzip2 is a normal dependency, not a
+  package extension: an extension's weak dependency cannot be loaded from the package's own
+  environment, so `bin/recon-dump.jl` (and users opening legacy files) would need another
+  package installed and loaded first; Bzip2_jll is small and prebuilt everywhere.
 - `src/errors.jl`: `abstract type ReconError <: Exception` and its subtypes
   `ReconFormatError(kind, msg)` (bad or truncated data; `kind` is a Symbol for code and tests
   to check, not the message: `:truncated`, `:ext`, `:invalid` (0xc1), `:trailing`, `:type`,
-  `:range`), `InvalidTransformError(text)`, `HttpError(status, url, msg)` (status 0 = no
-  response), `SourceChangedError(url, before, after)`. Wrong arguments are Base's
-  `ArgumentError`. L3 adds codec/filter errors (D12) as further subtypes.
+  `:range`; the readers add `:identifier`, `:header`, `:block`, `:codec`, `:column`,
+  `:object`), `InvalidTransformError(text)`, `HttpError(status, url, msg)` (status 0 = no
+  response), `SourceChangedError(url, before, after)`, `MissingDataError(msg)` (6.4, wall
+  aliases of no signal), `UnsupportedCodecError(codec)` (7.5: `comp` as found),
+  `UnsupportedFilterError(filter, variable)` (7.7). Wrong arguments are Base's
+  `ArgumentError`; unknown table/variable/object names are `KeyError`s.
 - `src/utf8.jl`: `utf8_string` = Python's "replace" (one U+FFFD per maximal ill-formed
   subpart, Unicode table 3-7), as tsrecon's TextDecoder and mrecon's `utf8_decode`. The
   `Bytes` alias (Vector{UInt8} or a contiguous view of one) is what the decoder reads in place.
@@ -75,17 +83,83 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
   tsrecon bigints); floats negate in their type; `aff` = `Float64(x)*s + o`, unfused. A vector
   argument is a column (typed in, typed out; `Vector{Any}` element by element, where nested
   vectors, maps, strings, `nothing` are unchanged).
+- Readers (L3), siblings' semantics (tsrecon's `meld.ts`/`wall.ts`, mrecon's classes):
+  - `src/common.jl`: abstract `ReconFile`/`ReconTable`/`ReconObject`, the generic functions
+    and their docstrings (`tablenames`, `table`, `tableof`, `variablemetadata`,
+    `transformof`, `isavailable`, `readcolumn` (= `t[v]`), `readcolumns`, `rowcount`,
+    `fields`, ...), `readheader` (one `headerread` read, 64 KiB, a second for a bigger
+    header), `asmap` (3.3: absent/nil/{}/non-map alike), `present` (transform applied, always
+    the caller's copy), `parsed_transform` (an invalid or non-string `t` → `@warn` once per
+    variable, read untransformed, 8.3). Names that are not strings are skipped; repeated
+    names in `vars`/`sigs`: the first wins; `""`/spaces `t` = none. Readers have public fields
+    (`format`, `metadata`, `codec`, `tables`, `objects`; tables `name`, `metadata`,
+    `variables`; walls `signals`, `aliases`) rather than accessor functions, so nothing
+    clashes with DataFrames' exported `metadata`/`transform`.
+  - `src/meld.jl`: `openmeld(x; cachebytes = 64 MiB, headerread, bytesource kwargs...)` →
+    `MeldReader` (`codec`: `:none`, `:gzip`, `:bzip2`, or `comp` itself when unknown).
+    `i`/`l` must be `Int64 ≥ 0` (a uint 64 above 2^63-1, a placeholder, a negative or a Bool
+    → missing, `MissingDataError`, as tsrecon). Order of refusals on a read: missing data,
+    filter (`f` absent/nil = none; else `"shuffle"` with a string comp, otherwise
+    `UnsupportedFilterError`), codec, block overlapping the header (`:block`), past the end
+    (`:truncated` from `readexactly`). Columns decode with `MsgPack.unpack_column` (bytes after
+    the array → `:column`); objects with `decode` (not a map → `:object`) each time, `f` ignored.
+    `src/cache.jl`: `Block(offset, length, shuffle)` is the key of a byte-bounded LRU
+    (`columnbytes`: `sizeof`, or 16 a value when boxed; a column bigger than the limit is not
+    kept; eviction is an O(n) `argmin` over last-use stamps) under the reader's lock; `hits`
+    and `misses` count. `readcolumns` → `columnsof`: uncached blocks sorted, runs whose next
+    block starts within 16 KiB of the run's end read with one `readexactly`, each block then
+    decompressed and decoded from a view. Concurrent reads of one block are not merged (each
+    reads it; the cache keeps the last).
+  - `src/codec.jl`: `codec_of` (`comp === true` only: `1` is not bzip2), `decompress` →
+    `inflate(codec, raw, limit, name)` driving `TranscodingStreams.initialize/startproc/process/
+    finalize` on a `GzipDecompressor`/`Bzip2Decompressor` into a buffer grown by doubling up
+    to `limit` (gzip: `1032n + 4096`, deflate's bound, as crecon; ISIZE never used; bzip2:
+    no ratio limit, it can exceed 10^6:1 legitimately); the stream must end exactly at the
+    block's end (trailing bytes, a second member, truncation, bad CRC/ISIZE → `:codec`); magic
+    bytes checked first. `unshuffle` (7.7): array header, plane 1 all `CB` (9-byte records) or
+    all `CA` (5), planes copied straight into a `Vector{Float64}`/`Vector{Float32}` through a
+    `reinterpret`ed w×n byte matrix (byte order by `ENDIAN_BOM`); n = 0 → `Any[]` (as
+    `unpack_column`); anything else `:column`.
+  - `src/wall.jl`: `openwall(x)` reads the whole source once (`read(src, 0, typemax)`), then
+    `parse!` walks entries; `refresh!` reads from `w.position` to the end and continues.
+    Fast path for `{fixmap 1: str key of a table → array}`: the key's bytes compared with each
+    table's name, the array length checked, every value `skipvalue`d (9.3: nothing added from a
+    bad entry), then pushed with typed loads into per-signal `ColumnBuilder`s (a typed vector
+    of Float64/Float32/Int64/Bool until a value of another type arrives, then `Vector{Any}`;
+    `snapshot` runs `MsgPack.narrow` on that, so a wall column has the type a meld column of
+    the same values has). Anything else is `decode`d: several keys read in turn, undeclared
+    names skipped, objects' fields merged (5.1.5). Partial tail → `truncated` (recomputed each
+    read); a bad complete entry → `corrupt` + `@warn`, nothing read after it, ever. Objects
+    named like a table are dropped (4.1). Aliases of aliases or unknown names are unavailable.
+    100 000 rows × 20 doubles (18 MiB) read in about 0.1 s.
+  - `src/tables.jl`: `Tables.columns(t)` reads the available variables with `readcolumns`
+    into a `ReconColumns <: Tables.AbstractColumns` (names as Symbols); columns of different
+    lengths → `:column`. Use `getfield` inside it (AbstractColumns overloads getproperty).
+  - `src/dump.jl`: `openrecon` (identifier → meld or wall), `canonical(file)` (a `ReconDict`
+    tree; unavailable variables/objects left out, as mrecon's dump), `dumpcanonical`
+    (`writejson`: `print(::Float64)` always has `.` or `e`, so whole doubles ≥ 2^53 do not read
+    back as integers; Float32 widened; NaN/Infinity/-Infinity as Python's json; only `"`, `\\`
+    and < 0x20 escaped; non-string keys as Python's json writes them), `dump_main(args)` for
+    `bin/recon-dump.jl` (exit 0, 1 unreadable, 2 usage; a truncated wall warns on stderr).
 - `test/runtests.jl` includes `helpers.jl` (`caught`, `errkind`, `hexbytes`, `widen32`,
   `check_source`: the contract every source keeps) then each `test/test_*.jl` (one testset
-  each); `RECON_TEST_ONLY=name` runs only `test_name.jl`. `test_quality.jl` runs Aqua.jl
+  each); `RECON_TEST_ONLY=name` runs only `test_name.jl`. `helpers.jl` also has `buildmeld`
+  (tables of `(name, block, toff extras)`, a block object given twice is stored once, header
+  length iterated to a fixed point), `buildwall`/`wallentry`, `CountingSource` (counts reads),
+  `shuffled` (a test shuffler), `jsonmatch`/`checksmatch` (recon-spec's compare.py). `test_quality.jl` runs Aqua.jl
   (`Aqua.test_all`) and JET.jl (`JET.test_package`, this package's modules only).
 - `test/data/msgpack_corpus.msgpack` (from `make_msgpack_corpus.py`, seeded; regenerate with
   the pyvenv's python): ~800 random msgpack inputs in every format (non-canonical ones, invalid
   UTF-8, repeated keys, truncated and corrupted copies) with Python msgpack's canonical
   re-encoding or nil for "refused"; `test_msgpack_decode.jl` requires exact agreement.
+- `test/fixtures/` is a verbatim copy of `../recon-spec/fixtures` at recon-spec 7e7793b
+  (refresh with `cp -r ../recon-spec/fixtures/. test/fixtures/`; `.gitattributes` keeps it
+  byte for byte). `test_fixtures.jl` runs all 23 from a path and from bytes through
+  `dumpcanonical` + JSON.jl, `data_only` (header opens, data refused) and error fixtures too.
 - `test/test_url.jl` runs only with `RECON_TEST_HTTP` (the base URL of `test/http_server.py`,
   which CI starts over data.bin/small.bin/empty.bin it writes; modes range, norange, short,
-  nototal, changing, badrange, status/CODE). In GitHub Actions a missing server fails.
+  nototal, changing, badrange, status/CODE; CI copies test/fixtures to `fixtures/` for the
+  reader tests). In GitHub Actions a missing server fails.
 - Test-only dependencies are `[extras]` + `[targets]` in `Project.toml` (works on 1.10; no
   `test/Project.toml`). Every dependency, test-only ones and stdlibs included, has a `[compat]`
   bound (Aqua checks it). JET's compat spans 0.9 (Julia 1.10/1.11) to 0.13 (1.12+): each Julia
@@ -101,6 +175,8 @@ julia --project -e 'using Pkg; Pkg.test()'                  # everything, Aqua a
 RECON_TEST_ONLY=version julia --project -e 'using Pkg; Pkg.test()'
 julia --project=docs -e 'using Pkg; Pkg.instantiate()'
 julia --project=docs docs/make.jl
+# recon-spec's checker, from ../recon-spec (MSYS_NO_PATHCONV=1 in Git Bash; ~2 min, Julia starts per fixture):
+python tools/check.py julia --startup-file=no --project=../ReconFormat.jl ../ReconFormat.jl/bin/recon-dump.jl
 ```
 
 ### Local machine notes

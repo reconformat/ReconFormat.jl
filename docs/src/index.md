@@ -11,8 +11,8 @@ Julia. The format is specified in recon-spec's
 
 !!! note "Status"
     In development: nothing here is a stable API yet, and the package is not registered. The
-    core (msgpack, byte sources, transforms) is done; the wall and meld readers and writers
-    come next.
+    core (msgpack, byte sources, transforms) and the readers ([Reading files](reading.md)) are
+    done; the writers come next.
 
 ```@docs
 ReconFormat
@@ -96,4 +96,7 @@ ReconFormatError
 InvalidTransformError
 HttpError
 SourceChangedError
+MissingDataError
+UnsupportedCodecError
+UnsupportedFilterError
 ```

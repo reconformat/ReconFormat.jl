@@ -3,8 +3,9 @@
 [![CI](https://github.com/reconformat/ReconFormat.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/reconformat/ReconFormat.jl/actions/workflows/CI.yml)
 
 The Julia package `ReconFormat`: read and write [recon](https://github.com/reconformat/recon-spec)
-simulation results (wall and meld files), from local files or over HTTP, in pure Julia with no
-binary dependencies of its own.
+simulation results (wall and meld files), from local files or over HTTP, in Julia. Compressed
+melds are decompressed with CodecZlib.jl (gzip) and CodecBzip2.jl (bzip2, for older files),
+which bring their prebuilt zlib and libbzip2.
 
 **Status:** in development and not yet registered. Nothing here is a stable API yet. See
 [Plan](#plan) for what is done.
@@ -23,21 +24,39 @@ ReconFormat.version()
 Julia 1.10 (the LTS) or later is supported, on Linux and Windows (and macOS, which CI does not
 cover).
 
-## What works so far
-
-The core the readers and writers are built on:
+## Reading
 
 ```julia
-using ReconFormat
-src = bytesource("https://example.com/results.mld")   # or a path, bytes, or an IO
-read(src, 0, 18)            # 18 bytes from the 0-based offset 0 (one HTTP Range request)
+using ReconFormat, DataFrames
 
-using ReconFormat.MsgPack: encode, decode, unpack_column
-decode(encode(ReconDict("time" => [0.0, 0.5])))      # maps keep their order
-unpack_column(encode([1.5, 2.5]))                     # ([1.5, 2.5], next): a typed column
+r = openrecon("results.mld")        # a path, a URL, bytes or an IO; a meld or a wall
+tablenames(r)                       # ["T"]
+t = table(r, "T")
+t.variables                         # every signal and alias
+readcolumn(t, "x")                  # Vector{Float64}, its transform applied
+readcolumns(t, ["time", "x"])       # neighbouring blocks in one read (one Range request)
+DataFrame(t)                        # every table is a Tables.jl source
+fields(object(r, "params"))         # an object's fields
+close(r)
 
-apply_transform(parse_transform("aff(2,1)"), [1.0, 2.0])   # [3.0, 5.0]
+w = openwall("running.wll")         # a wall still being written
+refresh!(w)                         # reads the rows added since; istruncated(w) for a partial tail
 ```
+
+Melds are read lazily: the header first, then each column's block when asked for, decoded
+columns kept in a byte-bounded LRU cache (aliases share their signal's). gzip, bzip2 and the
+shuffle filter are read; any other codec leaves the header readable and refuses the data
+(`UnsupportedCodecError`), as CLARIFICATIONS 7.5 requires. `dumpcanonical(file)` prints the
+canonical JSON of recon-spec's conformance fixtures, and `bin/recon-dump.jl` does it from the
+command line:
+
+```
+julia --project=path/to/ReconFormat.jl path/to/ReconFormat.jl/bin/recon-dump.jl FILE|URL
+```
+
+The core the readers are built on is public too: byte sources (`bytesource`, `read(src,
+offset, n)` with 0-based offsets, `URLSource` with HTTP `Range`), the msgpack decoder and
+encoder (`ReconFormat.MsgPack`), and transforms (`parse_transform`, `apply_transform`).
 
 ## Plan
 
@@ -47,11 +66,12 @@ The work is phase L of the recon modernisation plan:
 |---|---|---|
 | L1 | Scaffold: package, tests with Aqua.jl and JET.jl, CI, Documenter.jl docs | done |
 | L2 | Core: msgpack decode and encode, byte sources (file, memory, URL with `Range`), transforms | done |
-| L3 | Readers: `openmeld`, `openwall`, Tables.jl sources | |
+| L3 | Readers: `openmeld`, `openwall`, Tables.jl sources | done |
 | L4 | Writers: `WallWriter`, `MeldWriter`, `wall2meld`, a Tables.jl sink | |
 | L5 | SciML / ModelingToolkit converter (package extension) | |
 | L6 | Dyad converter | |
 | L8 | Conformance, docs deployment, registration in General | |
+| L9 | Codecs: gzip and the shuffle filter (D12), unknown codecs refused | reading done (L3); writing with L4 |
 
 ## Other implementations
 
