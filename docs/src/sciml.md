@@ -44,7 +44,8 @@ any table; `metadata` is added to the file's):
   those times (dense output, observed variables included).
 - **Names** are the symbolic names with ModelingToolkit's `₊` separators written as `.`, without
   `(t)`: `capacitor₊v(t)` is `capacitor.v`. `strip_prefix = "model"` removes a leading
-  `model.` from every name. A solution without symbolic names (a plain `ODEProblem`) has columns
+  `model.` from every name; `strip_prefix = :common` removes the components that every
+  variable and parameter is in (none when one is at the top level). A solution without symbolic names (a plain `ODEProblem`) has columns
   `u[1]`, `u[2]`, ... (`u` for a scalar state). Array variables are written as a column per
   element, `x[1]`, `x[2,1]`.
 - **Variable metadata** (`vmeta`): `kind` (`"unknown"`, `"observed"`, or `"discrete"` for a
@@ -53,7 +54,8 @@ any table; `metadata` is added to the file's):
   metadata: `units` (when the variable has one), `desc` (its description), `min`/`max` (finite
   bounds) and `causality` (`"input"` or `"output"`). Time has `desc` `"Time"` and the units of
   the independent variable (`"s"` for ModelingToolkit's `t` with DynamicQuantities loaded).
-- **Units** are written in Modelica's syntax: `m/s`, `kg.m2`, `W/(m2.K)`. ModelingToolkit
+- **Units** (`units = Dict("capacitor.v" => "V")` gives or replaces them, by the names as
+  written) are written in Modelica's syntax: `m/s`, `kg.m2`, `W/(m2.K)`. ModelingToolkit
   takes DynamicQuantities' SI units (`u"V"`), which keep only base dimensions, so a volt is
   written `m2.kg/(s3.A)` and an ohm `m2.kg/(s3.A2)`; a unit given as a string is written as it
   is. A unit with a scale (`u"km/h"` is `0.2777... m s⁻¹`) is written as it prints.
@@ -78,6 +80,32 @@ any table; `metadata` is added to the file's):
 - **Events**: a solution saved at an event has the time twice (the values before and after).
   The file keeps both rows, as recon allows, and so does [`todiffeqarray`](@ref);
   [`interpolant`](@ref) keeps one of them (by default the later).
+
+## Dyad
+
+Results of Dyad (JuliaHub) analyses (a `TransientAnalysis`'s
+`TransientAnalysisSolution`, ...) are written in the same call:
+
+```julia
+result = MyTransient()                                # a Dyad analysis
+writerecon("transient.mld", result; units = Dict("tank.level" => "m"))
+df = DataFrame(recontable(result))
+```
+
+Dyad is not in Julia's General registry, so ReconFormat does not depend on it: a result is
+recognised when DyadInterface is loaded (by its UUID) and the result's type is one of its types
+that DyadInterface's `rebuild_sol` takes. `rebuild_sol` gives the ModelingToolkit solution,
+which is written as above, with these differences:
+
+- `strip_prefix = :common` by default: an analysis' system holds the model as a subsystem, so
+  `model.tank.level` is written `tank.level` (`strip_prefix = nothing` keeps it).
+- The file's metadata has `"dyad"`: `analysis` (the result's type), `spec` (the analysis spec's
+  type) and the spec's number, string and symbol fields (`stop`, `alg`, `abstol`, ...).
+- Dyad keeps units in its own model files, not in the ModelingToolkit variables, so give them
+  with `units`.
+
+Without DyadInterface loaded, or for a type `rebuild_sol` does not take, convert the solution
+itself: `writerecon(dest, DyadInterface.rebuild_sol(result); strip_prefix = :common)`.
 
 ## Reading back
 

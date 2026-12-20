@@ -152,12 +152,22 @@ end
 
 """
     recondata(solution; name = "solution", saveat = nothing, observed = true,
-              parameters = true, strip_prefix = nothing, metadata = nothing) -> ReconData
+              parameters = true, strip_prefix = nothing, units = nothing,
+              metadata = nothing) -> ReconData
+    recondata(dyadresult; strip_prefix = :common, kwargs...) -> ReconData
 
 Converts a SciML solution (an `ODESolution`, a DAE or SDE solution, or an `EnsembleSolution`)
 to results held in memory: the table `name` with the solution's time series, an object
 `"parameters"`, a table per parameter time series, and the file's metadata. See
 [SciML, ModelingToolkit and Dyad](@ref sciml) for what is written.
+
+`strip_prefix` removes a leading component path from every name (`"model"`), or with
+`:common` the components every variable and parameter is in. `units` (a dictionary from
+names, as written, to units) gives or replaces variables' and parameters' units.
+
+A Dyad analysis result (a `TransientAnalysisSolution`, ...) is converted through its
+ModelingToolkit solution (DyadInterface's `rebuild_sol`), by default without the common
+`model.` prefix, with the analysis in the file's metadata (`"dyad"`).
 
 Its methods are in the package extension `ReconFormatSciMLExt`, loaded with SciMLBase,
 SymbolicIndexingInterface and RecursiveArrayTools (which OrdinaryDiffEq and ModelingToolkit

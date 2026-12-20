@@ -5,13 +5,13 @@
 # (test/sciml/Project.toml), so the main tests do not precompile ModelingToolkit:
 #     julia --project=test/sciml -e 'using Pkg; Pkg.develop(path = "."); Pkg.instantiate()'
 #     julia --project=test/sciml test/sciml/runtests.jl
-# RECON_TEST_ONLY=solutions (or mtk) runs one file.
+# RECON_TEST_ONLY=solutions (or mtk, dyad) runs one file.
 
 using ReconFormat
 using Test
 import Tables
 
-const SCIML_TEST_FILES = ["test_solutions.jl", "test_mtk.jl"]
+const SCIML_TEST_FILES = ["test_solutions.jl", "test_mtk.jl", "test_dyad.jl"]
 
 @testset "ReconFormat extensions" begin
     only = get(ENV, "RECON_TEST_ONLY", "")

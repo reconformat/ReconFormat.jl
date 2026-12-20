@@ -101,7 +101,9 @@ A = todiffeqarray("rc.mld")                   # a DiffEqArray: A[Symbol("capacit
 f = interpolant("rc.mld", "capacitor.v")      # with DataInterpolations loaded
 ```
 
-See the manual's "SciML, ModelingToolkit and Dyad" page for what is written.
+Dyad analysis results are written the same way (`writerecon("transient.mld", result)`) when
+DyadInterface is loaded. See the manual's "SciML, ModelingToolkit and Dyad" page for what is
+written.
 
 ## Plan
 
@@ -114,7 +116,7 @@ The work is phase L of the recon modernisation plan:
 | L3 | Readers: `openmeld`, `openwall`, Tables.jl sources | done |
 | L4 | Writers: `WallWriter`, `MeldWriter`, `wall2meld`, a Tables.jl sink (`writerecon`) | done |
 | L5 | SciML / ModelingToolkit converter (package extensions) | done |
-| L6 | Dyad converter | |
+| L6 | Dyad converter (analysis results, no Dyad dependency) | done |
 | L8 | Conformance, docs deployment, registration in General | |
 | L9 | Codecs: gzip and the shuffle filter (D12), unknown codecs refused | done (reading L3, writing L4) |
 

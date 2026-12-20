@@ -10,7 +10,7 @@ plus the normative `../recon-spec/CLARIFICATIONS.md`; `../recon-spec/tools/refer
 is an executable reference. Sibling implementations: `../pyrecon` (reference), `../jrecon`
 (Java), `../crecon` (C), `../tsrecon` (TypeScript), `../mrecon` (MATLAB/Octave); each has a
 CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core, L3 readers, L4 writers,
-L5 SciML/ModelingToolkit converter; L9 codecs, read in L3 and written in L4, done).
+L5 SciML/ModelingToolkit converter, L6 Dyad analysis results; L9 codecs, read in L3 and written in L4, done).
 
 Decisions: D8 pure Julia (`reinterpret` + `ntoh` fast paths, bzip2 via CodecBzip2.jl, HTTP
 Range via the `Downloads` stdlib; no PythonCall/JavaCall/ccall into crecon); D10 repo
@@ -224,12 +224,30 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
     → `units`/`desc`/`min`/`max`/`causality`; `Initial(x)` parameters dropped; aliases from
     `observed(sys)` equations whose rhs has one variable, an unknown, and is linear in it with
     constant coefficients (`Symbolics.linear_expansion`).
+  - `src/dyad.jl` (core, L6): Dyad is only in JuliaHub's closed registry, so no dependency of
+    any kind (weak or hard) and no CI job needing JuliaHub. `isdyadresult(x)`: DyadInterface
+    loaded (`Base.root_module_exists` of `DYADINTERFACE`, its PkgId by UUID 99806f68-...),
+    `x`'s type defined in it, and its `rebuild_sol` has a method for it (a spec is not a
+    result). `dyaddata` → `recondata(rebuild_sol(x); strip_prefix = :common, metadata =
+    {"dyad": dyadmeta(x)})` through `invokelatest`; `dyadmeta`: `analysis` (type), `spec`
+    (type) and the spec's Real/String/Symbol fields. Catch-all `recondata(x)`/`recontable(x)`
+    take a Dyad result, else throw a `MethodError` (the extension hint still prints);
+    `writerecon(dest, x)` (sink.jl) checks `isdyadresult` first (`writedyad` splits writer
+    keywords). The SciML extension's `strip_prefix = :common` (`commonprefix`: the component
+    path shared by every variable and kept parameter, nothing if one is top level) and `units
+    = Dict(name => unit)` (`applyunits!`, names as written; table columns and the parameters'
+    ometa) serve Dyad, whose generated code has no units on the variables (docstrings not
+    parsed). Tests: `test/test_dyad.jl` (main suite: a stand-in DyadInterface package with the
+    real UUID, no SciML) and `test/sciml/test_dyad.jl` (MTK component written as Dyad 3.6
+    generates it, the stand-in's result wrapping its solution).
   - `ext/ReconFormatDataInterpolationsExt.jl`: `interpolant`/`interpolants` (kinds `:linear`,
     `:constant`, `:quadratic`, `:cubic`, `:akima`, `:pchip`; repeated times reduced to the last
     or first of each run).
   - Tests in their own environment `test/sciml/` (Project.toml, `runtests.jl`,
     `test_solutions.jl` with SymbolCache/plain problems, `test_mtk.jl` with ModelingToolkit
-    11 + DynamicQuantities units, a DAE (Rodas5P) and `@discretes`), run by CI's
+    11 + DynamicQuantities units (SI units keep base dimensions only: a volt is written
+    `m2.kg/(s3.A)`), a DAE (Rodas5P; its initialization needs OrdinaryDiffEqNonlinearSolve)
+    and `@discretes` (named in the callback's `discrete_parameters`), `test_dyad.jl`), run by CI's
     `extensions` job after `Pkg.develop(path = ".")`; the main `test/` never loads them.
 - `test/runtests.jl` includes `helpers.jl` (`caught`, `errkind`, `hexbytes`, `widen32`,
   `check_source`: the contract every source keeps) then each `test/test_*.jl` (one testset
