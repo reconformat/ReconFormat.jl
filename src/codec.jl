@@ -138,3 +138,40 @@ function unplane(::Type{T}, b::AbstractVector{UInt8}, head::Int, n::Int) where {
     end
     return out
 end
+
+# ---------------------------------------------------------------- writing (L9)
+
+# gzip's compression level for written blocks: zlib's default, as pyrecon's
+const GZIP_LEVEL = 6
+
+# One block as an independent gzip member (7.1). zlib writes no file name and mtime 0; the OS
+# byte is set to 255 (unknown), as Python's gzip and crecon write it, so the header does not
+# depend on the platform.
+function gzip_member(raw::AbstractVector{UInt8})::Vector{UInt8}
+    out = TranscodingStreams.transcode(GzipCompressor(; level = GZIP_LEVEL), Vector{UInt8}(raw))
+    out[10] = 0xff
+    return out
+end
+
+# A column of floats of one type, shuffled (7.7): its msgpack array header, then the byte planes
+# of its records (the markers, then the first byte of every value's big-endian bytes, ...)
+function shuffle_column(values::AbstractVector{T}) where {T<:Union{Float64,Float32}}
+    n = length(values)
+    head = IOBuffer()
+    MsgPack.arrayheader(head, n, values)
+    h = take!(head)
+    w = sizeof(T)
+    out = Vector{UInt8}(undef, length(h) + (w + 1) * n)
+    copyto!(out, h)
+    U = T === Float64 ? UInt64 : UInt32
+    first = length(h)
+    fill!(view(out, first+1:first+n), T === Float64 ? 0xcb : 0xca)
+    @inbounds for p in 1:w
+        shift = 8 * (w - p)       # byte p of a big-endian value
+        plane = first + p * n
+        for (k, x) in enumerate(values)
+            out[plane+k] = (reinterpret(U, x) >> shift) % UInt8
+        end
+    end
+    return out
+end
