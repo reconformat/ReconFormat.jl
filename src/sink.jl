@@ -112,14 +112,29 @@ end
 function writetables!(w::ReconWriter, tables, objects)
     declared = Tuple{TableWriter,Any}[]
     for (name, source) in tables
-        cols = Tables.columns(source)
         t = addtable!(w, name; metadata = tablemetadata(source))
-        for c in Tables.columnnames(cols)
-            addsignal!(t, String(c); metadata = columnmetadata(source, c))
+        if source isa ReconDataTable
+            # Signals, then aliases stored with their signal's data
+            for c in datacolumns(source)
+                c.of === nothing && addsignal!(t, c.name; metadata = nonempty(c.metadata))
+            end
+            for c in datacolumns(source)
+                c.of === nothing ||
+                    addalias!(t, c.name, c.of; transform = c.transform, metadata = nonempty(c.metadata))
+            end
+            cols = NamedTuple{Tuple(Symbol(c.name) for c in datacolumns(source) if c.of === nothing)}(
+                Tuple(c.values for c in datacolumns(source) if c.of === nothing))
+        else
+            cols = Tables.columns(source)
+            for c in Tables.columnnames(cols)
+                addsignal!(t, String(c); metadata = columnmetadata(source, c))
+            end
         end
         push!(declared, (t, cols))
     end
-    os = [(addobject!(w, name), fields) for (name, fields) in objects]
+    os = [(fields isa ReconDataObject ? addobject!(w, name; metadata = nonempty(fields.metadata)) :
+           addobject!(w, name), fields isa ReconDataObject ? fields.fields : fields)
+          for (name, fields) in objects]
     finalize!(w)
     for (t, cols) in declared
         if t isa MeldTableWriter
@@ -137,6 +152,7 @@ function writetables!(w::ReconWriter, tables, objects)
 end
 
 # Metadata through DataAPI.jl, keys sorted (DataFrames keeps them in a Dict)
+tablemetadata(x::ReconDataTable) = nonempty(getfield(x, :metadata))
 function tablemetadata(x)
     DataAPI.metadatasupport(typeof(x)).read || return nothing
     keys = sort!(collect(String, DataAPI.metadatakeys(x)))

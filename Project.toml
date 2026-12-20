@@ -12,17 +12,34 @@ Mmap = "a63ad114-7e13-5084-954f-fe012c677804"
 Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
 TranscodingStreams = "3bb67fe8-82b1-5028-8e26-92a6c54297fa"
 
+[weakdeps]
+DataInterpolations = "82cc6244-b520-54b8-b5a6-8a565e85f1d0"
+ModelingToolkitBase = "7771a370-6774-4173-bd38-47e70ca0b839"
+RecursiveArrayTools = "731186ca-8d62-57ce-b412-fbd966d074cd"
+SciMLBase = "0bca4576-84f4-4d90-8ffe-ffa030f20462"
+SymbolicIndexingInterface = "2efcf032-c050-4f8e-a9bb-153293bab1f5"
+
+[extensions]
+ReconFormatDataInterpolationsExt = "DataInterpolations"
+ReconFormatMTKExt = ["ModelingToolkitBase", "SymbolicIndexingInterface"]
+ReconFormatSciMLExt = ["RecursiveArrayTools", "SciMLBase", "SymbolicIndexingInterface"]
+
 [compat]
 Aqua = "0.8"
 CodecBzip2 = "0.8"
 CodecZlib = "0.7"
 DataAPI = "1.16"
+DataInterpolations = "10"
 DataFrames = "1"
 Downloads = "1"
 JET = "0.9, 0.10, 0.11, 0.12, 0.13"
 JSON = "1"
 Mmap = "1"
+ModelingToolkitBase = "1"
 Random = "1"
+RecursiveArrayTools = "4"
+SciMLBase = "3"
+SymbolicIndexingInterface = "0.3.56"
 Tables = "1"
 Test = "1"
 TranscodingStreams = "0.9, 0.10, 0.11"

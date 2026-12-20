@@ -79,7 +79,7 @@ false` turns it off, and it cannot be used without compression. bzip2 (`comp: tr
 but not written: CLARIFICATIONS 7.6 says writers that compress should write gzip.
 
 ```@docs
-writerecon
+writerecon(::Any, ::Any)
 ReconWriter
 TableWriter
 ObjectWriter

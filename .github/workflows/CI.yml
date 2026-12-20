@@ -49,6 +49,33 @@ jobs:
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
 
+  # The SciML, ModelingToolkit and DataInterpolations extensions, in their own environment
+  # (test/sciml), so the jobs above do not precompile ModelingToolkit
+  extensions:
+    name: Extensions, Julia ${{ matrix.version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.10', '1']
+        os: [ubuntu-latest]
+        include:
+          - version: '1'
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v3
+      - name: Install the extensions' test environment
+        shell: bash
+        run: julia --project=test/sciml -e 'using Pkg; Pkg.develop(path = "."); Pkg.instantiate(); Pkg.precompile()'
+      - name: Test the extensions
+        shell: bash
+        run: julia --project=test/sciml --check-bounds=yes test/sciml/runtests.jl
+
   docs:
     name: Documentation
     runs-on: ubuntu-latest

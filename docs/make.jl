@@ -17,7 +17,12 @@ makedocs(;
     modules = [ReconFormat],
     authors = "CAE Tech Limited",
     format = Documenter.HTML(; prettyurls = get(ENV, "CI", nothing) == "true"),
-    pages = ["Home" => "index.md", "Reading files" => "reading.md", "Writing files" => "writing.md"],
+    pages = [
+        "Home" => "index.md",
+        "Reading files" => "reading.md",
+        "Writing files" => "writing.md",
+        "SciML, ModelingToolkit and Dyad" => "sciml.md",
+    ],
     # Every docstring must be in the manual: a missing one fails the build
     checkdocs = :all,
 )
