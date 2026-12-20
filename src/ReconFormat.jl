@@ -34,6 +34,8 @@ export ReconWriter, TableWriter, ObjectWriter, WallWriter, MeldWriter
 export WallTableWriter, MeldTableWriter, WallObjectWriter, MeldObjectWriter
 export addtable!, addsignal!, addalias!, addobject!, finalize!, addrow!, addrows!, addfields!
 export writecolumn!, wall2meld, writerecon
+export ReconData, ReconDataTable, ReconDataObject, recondata, recontable, todiffeqarray
+export interpolant, interpolants
 
 """
     ReconFormat.version() -> VersionNumber
@@ -57,6 +59,7 @@ include("wall.jl")
 include("tables.jl")
 include("dump.jl")
 include("writer.jl")
+include("data.jl")
 include("sink.jl")
 include("scenario.jl")
 

@@ -9,8 +9,8 @@ simulation-results formats (wall and meld). The format is specified in `../recon
 plus the normative `../recon-spec/CLARIFICATIONS.md`; `../recon-spec/tools/reference_reader.py`
 is an executable reference. Sibling implementations: `../pyrecon` (reference), `../jrecon`
 (Java), `../crecon` (C), `../tsrecon` (TypeScript), `../mrecon` (MATLAB/Octave); each has a
-CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core, L3 readers, L4 writers;
-L9 codecs, read in L3 and written in L4, done).
+CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core, L3 readers, L4 writers,
+L5 SciML/ModelingToolkit converter; L9 codecs, read in L3 and written in L4, done).
 
 Decisions: D8 pure Julia (`reinterpret` + `ntoh` fast paths, bzip2 via CodecBzip2.jl, HTTP
 Range via the `Downloads` stdlib; no PythonCall/JavaCall/ccall into crecon); D10 repo
@@ -193,6 +193,44 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
     S3 read/write matrix writer (`SCENARIO.msgpack OUT`, `.wll` → wall; exit 0, 1 failed, 2
     usage; never 3: float32 scenarios are written as Float32 values).
   - `missing` and `nothing` are written as nil (readers return `nothing`).
+- SciML, ModelingToolkit and DataInterpolations (L5), as package extensions (`[weakdeps]`,
+  `ext/`), so the core depends on none of them:
+  - `src/data.jl` (core): `ReconData` (tables, objects, fmeta), `ReconDataTable <:
+    Tables.AbstractColumns` (internal `ReconDataColumn`s: name, values, vmeta, `of`/`transform`
+    for an alias; Tables.jl + DataAPI metadata read support, so `DataFrame(t)` keeps metadata;
+    `aliasof`/`transformof` methods), `ReconDataObject` (fields, ometa);
+    `writerecon(dest, ::ReconData; metadata)`; `writetables!` (sink.jl) declares a
+    `ReconDataTable`'s alias columns with `addalias!` and writes only its signals. The public
+    stubs `recondata`, `recontable`, `todiffeqarray`, `interpolant`, `interpolants` have
+    docstrings and no methods in the core; a MethodError on one prints which extension to load
+    (`register_error_hint` in `__init__`). Internal hooks the extensions share, dispatched on
+    the system type: `symbolmeta`, `systemname`, `keepparameter`, `observedaliases`.
+    `unitstring` (duck-typed: strings as given; otherwise `string(u)` rewritten in Modelica
+    syntax, `1.0 m s⁻¹`/`m s^-1` → `m/s`, `W/(m2.K)`; a scaled or fractional unit kept as
+    printed). `timeseries(x; tablename, time)` (path, file, table, ReconData, any Tables.jl
+    table → time name, time, names, real columns, numeric "parameters" fields).
+  - `ext/ReconFormatSciMLExt.jl` (SciMLBase + SymbolicIndexingInterface + RecursiveArrayTools):
+    `recondata(sol)` through SII only (names `getname` with `₊` → `.`, `strip_prefix`; unknowns
+    `variable_symbols`, observed = `all_variable_symbols` minus those; one `getsym` call per
+    group, or `sol(saveat; idxs)`; arrays expanded per element; `save_idxs` → the saved states
+    only (`saved_subsystem.state_map`), observed off; no names → `u[i]`); parameters via
+    `getp` (numbers, strings, numeric vectors), timeseries parameters as
+    `"<name>_discretes_<k>"` tables from `sol.discretes`; fmeta from the solution;
+    `EnsembleSolution` → `<name>_<i>`/`parameters_<i>`. `writerecon(dest, sol)` splits writer
+    keywords (`format`, `compress`, `shuffle`, `flushbytes`) from conversion ones.
+    `todiffeqarray` → `DiffEqArray(u, t[, p]; variables, parameters, independent_variables)`.
+  - `ext/ReconFormatMTKExt.jl` (ModelingToolkitBase + SII; MTK 11 re-exports MTKBase): the
+    hooks for `MTKB.AbstractSystem`: `getunit`/`getdescription`/`getbounds`/`isinput`/`isoutput`
+    → `units`/`desc`/`min`/`max`/`causality`; `Initial(x)` parameters dropped; aliases from
+    `observed(sys)` equations whose rhs has one variable, an unknown, and is linear in it with
+    constant coefficients (`Symbolics.linear_expansion`).
+  - `ext/ReconFormatDataInterpolationsExt.jl`: `interpolant`/`interpolants` (kinds `:linear`,
+    `:constant`, `:quadratic`, `:cubic`, `:akima`, `:pchip`; repeated times reduced to the last
+    or first of each run).
+  - Tests in their own environment `test/sciml/` (Project.toml, `runtests.jl`,
+    `test_solutions.jl` with SymbolCache/plain problems, `test_mtk.jl` with ModelingToolkit
+    11 + DynamicQuantities units, a DAE (Rodas5P) and `@discretes`), run by CI's
+    `extensions` job after `Pkg.develop(path = ".")`; the main `test/` never loads them.
 - `test/runtests.jl` includes `helpers.jl` (`caught`, `errkind`, `hexbytes`, `widen32`,
   `check_source`: the contract every source keeps) then each `test/test_*.jl` (one testset
   each); `RECON_TEST_ONLY=name` runs only `test_name.jl`. `helpers.jl` also has `buildmeld`
@@ -235,6 +273,8 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
 ```
 julia --project -e 'using Pkg; Pkg.test()'                  # everything, Aqua and JET included
 RECON_TEST_ONLY=version julia --project -e 'using Pkg; Pkg.test()'
+julia --project=test/sciml -e 'using Pkg; Pkg.develop(path = "."); Pkg.instantiate()'
+julia --project=test/sciml test/sciml/runtests.jl            # the extensions (ModelingToolkit: slow to precompile)
 julia --project=docs -e 'using Pkg; Pkg.instantiate()'
 julia --project=docs docs/make.jl
 # recon-spec's checker, from ../recon-spec (MSYS_NO_PATHCONV=1 in Git Bash; ~2 min, Julia starts per fixture):
@@ -271,6 +311,7 @@ python tools/matrix.py --writer "reference=python tools/reference_writer.py" \
 
 `.github/workflows/CI.yml`: tests on Julia 1.10 and 1 (current release) on ubuntu-latest and
 windows-latest (julia-actions setup-julia, cache, julia-buildpkg, julia-runtest; each job first
-writes the URL test files and starts `test/http_server.py` on port 8765), and a docs
+writes the URL test files and starts `test/http_server.py` on port 8765), an `extensions` job
+(test/sciml on Julia 1.10 and 1 on Ubuntu, 1 on Windows), and a docs
 job (built, doctests run, uploaded as an artifact). Runs on every pull request whatever its
 base (stacked PRs) and on pushes to main; a new push cancels a PR's older runs.

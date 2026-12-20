@@ -86,6 +86,23 @@ shuffle filter on float columns by default; bzip2 is read but not written. A wal
 rewritten at `close`, so melds may pass 4 GiB. `bin/recon-write.jl` is the writer recon-spec's
 read/write matrix runs.
 
+## SciML and ModelingToolkit
+
+With OrdinaryDiffEq or ModelingToolkit loaded, package extensions (no extra dependency of
+ReconFormat itself) write solutions and read tables back as time series:
+
+```julia
+using ModelingToolkit, OrdinaryDiffEqTsit5, ReconFormat
+
+sol = solve(prob, Tsit5())
+writerecon("rc.mld", sol; compress = :gzip)   # unknowns and observed variables by name (capacitor.v),
+                                              # units/descriptions in vmeta, parameters as an object
+A = todiffeqarray("rc.mld")                   # a DiffEqArray: A[Symbol("capacitor.v")]
+f = interpolant("rc.mld", "capacitor.v")      # with DataInterpolations loaded
+```
+
+See the manual's "SciML, ModelingToolkit and Dyad" page for what is written.
+
 ## Plan
 
 The work is phase L of the recon modernisation plan:
@@ -96,7 +113,7 @@ The work is phase L of the recon modernisation plan:
 | L2 | Core: msgpack decode and encode, byte sources (file, memory, URL with `Range`), transforms | done |
 | L3 | Readers: `openmeld`, `openwall`, Tables.jl sources | done |
 | L4 | Writers: `WallWriter`, `MeldWriter`, `wall2meld`, a Tables.jl sink (`writerecon`) | done |
-| L5 | SciML / ModelingToolkit converter (package extension) | |
+| L5 | SciML / ModelingToolkit converter (package extensions) | done |
 | L6 | Dyad converter | |
 | L8 | Conformance, docs deployment, registration in General | |
 | L9 | Codecs: gzip and the shuffle filter (D12), unknown codecs refused | done (reading L3, writing L4) |
@@ -116,6 +133,8 @@ the normative `CLARIFICATIONS.md`). Other implementations:
 
 ```
 julia --project -e 'using Pkg; Pkg.test()'                  # all tests, Aqua and JET included
+julia --project=test/sciml -e 'using Pkg; Pkg.develop(path = "."); Pkg.instantiate()'
+julia --project=test/sciml test/sciml/runtests.jl            # the SciML/ModelingToolkit extensions
 julia --project=docs -e 'using Pkg; Pkg.instantiate()'      # once (Julia 1.11 or later)
 julia --project=docs docs/make.jl                           # docs into docs/build
 ```
