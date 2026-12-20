@@ -3,16 +3,24 @@ uuid = "3eea2ab4-909f-4211-a124-325fd63dcd58"
 authors = ["CAE Tech Limited"]
 version = "0.1.0-DEV"
 
+[deps]
+Downloads = "f43a241f-c20a-4ad4-852c-f6b1247861c6"
+Mmap = "a63ad114-7e13-5084-954f-fe012c677804"
+
 [compat]
 Aqua = "0.8"
+Downloads = "1"
 JET = "0.9, 0.10, 0.11, 0.12, 0.13"
+Mmap = "1"
+Random = "1"
 Test = "1"
 julia = "1.10"
 
 [extras]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Aqua", "JET", "Test"]
+test = ["Aqua", "JET", "Random", "Test"]

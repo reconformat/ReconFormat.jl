@@ -9,7 +9,7 @@ simulation-results formats (wall and meld). The format is specified in `../recon
 plus the normative `../recon-spec/CLARIFICATIONS.md`; `../recon-spec/tools/reference_reader.py`
 is an executable reference. Sibling implementations: `../pyrecon` (reference), `../jrecon`
 (Java), `../crecon` (C), `../tsrecon` (TypeScript), `../mrecon` (MATLAB/Octave); each has a
-CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold done).
+CLAUDE.md. The work plan is `../PLAN.md`, phase L (L1 scaffold, L2 core done).
 
 Decisions: D8 pure Julia (`reinterpret` + `ntoh` fast paths, bzip2 via CodecBzip2.jl, HTTP
 Range via the `Downloads` stdlib; no PythonCall/JavaCall/ccall into crecon); D10 repo
@@ -18,11 +18,74 @@ later; D12 codecs: gzip and the shuffle filter, unknown codecs refused (L9).
 
 ## Layout
 
-- `src/ReconFormat.jl`: the module. `ReconFormat.version()` is `pkgversion` (the version lives
-  only in `Project.toml`).
-- `test/runtests.jl` includes each `test/test_*.jl` (one testset each);
-  `RECON_TEST_ONLY=name` runs only `test_name.jl`. `test_quality.jl` runs Aqua.jl
+- `src/ReconFormat.jl`: the module, its exports and includes. `ReconFormat.version()` is
+  `pkgversion` (the version lives only in `Project.toml`). Dependencies: the stdlibs
+  `Downloads` and `Mmap` only.
+- `src/errors.jl`: `abstract type ReconError <: Exception` and its subtypes
+  `ReconFormatError(kind, msg)` (bad or truncated data; `kind` is a Symbol for code and tests
+  to check, not the message: `:truncated`, `:ext`, `:invalid` (0xc1), `:trailing`, `:type`,
+  `:range`), `InvalidTransformError(text)`, `HttpError(status, url, msg)` (status 0 = no
+  response), `SourceChangedError(url, before, after)`. Wrong arguments are Base's
+  `ArgumentError`. L3 adds codec/filter errors (D12) as further subtypes.
+- `src/utf8.jl`: `utf8_string` = Python's "replace" (one U+FFFD per maximal ill-formed
+  subpart, Unicode table 3-7), as tsrecon's TextDecoder and mrecon's `utf8_decode`. The
+  `Bytes` alias (Vector{UInt8} or a contiguous view of one) is what the decoder reads in place.
+- `src/dict.jl`: `ReconDict <: AbstractDict{Any,Any}`, the type of every decoded map: keys
+  in insertion (file) order; setting an existing key keeps its position (repeated keys: first
+  position, last value, as pyrecon's dict); keys compared with `isequal` (so 1, 1.0 and true are
+  one key, as in Python); linear scan below 9 entries, a `Dict` index from 9.
+- `src/msgpack.jl` (+ `column.jl`, `encode.jl`), submodule `ReconFormat.MsgPack`, not
+  exported: `unpack(bytes, pos) -> (value, next)` (1-based positions in the vector), `decode`
+  (exactly one value), `skipvalue`, `unpack_column`, `encode(x)` / `encode(io, x)`. nil →
+  `nothing`; ints → `Int64`, or `UInt64` only above `typemax(Int64)`; float 32 stays `Float32`;
+  str → `String`; bin → `Vector{UInt8}` (copied); array → `Vector{Any}`; map → `ReconDict`; ext
+  and 0xc1 refused; a container longer than the bytes left is refused before allocating (each
+  element ≥ 1 byte, each entry ≥ 2). Big-endian loads are `ntoh(unsafe_load(Ptr{T}))`
+  (alignment 1, so unaligned is fine) under `GC.@preserve`. Other `AbstractVector{UInt8}`s are
+  copied into a Vector first (positions mapped back). `unpack_column`: all float 64 / all
+  float 32 / all int 64 (marker byte every 9 or 5 bytes) are read in one strided pass; mixed
+  integer formats in one typed loop; anything else decoded and narrowed (`Bool`, `Float32`,
+  `Int64`, `UInt64` when none negative, `Float64` when every value is exact, else
+  `Vector{Any}`; empty → `Any[]`). `encode`: Float64 always float 64, Float32/Float16 float 32,
+  integers smallest format by value (any Integer type, 64-bit range), strings must be valid
+  UTF-8, `AbstractVector{UInt8}` is bin, other vectors/tuples arrays (Float64/Float32 vectors
+  in one buffer), `AbstractDict`/`NamedTuple` maps in iteration order, `missing` → nil.
+- `src/source.jl`: `abstract type ByteSource`; `read(src, offset, n)` with **0-based** offsets
+  (recon's own), short only at the end, a fresh `Vector{UInt8}`; `sourcesize` (`nothing` if
+  unknowable), `close`, `readexactly` (`:truncated`). `BytesSource` (not copied), `IOSource`
+  (seek + read under a lock; size asked each time, so a growing wall is seen; `own = true`
+  closes the stream), `bytesource(x)` (URL string, path (`mmap = true` → BytesSource over
+  `Mmap.mmap`), bytes, IO, a source; `bytesource(f, x)` closes after).
+- `src/url.jl`: `URLSource` (mutable, a `ReentrantLock` around everything), as tsrecon's
+  `fromUrl`: the first read starting within `prefetch` (64 KiB) fetches `[0, max(prefetch,
+  end))` and keeps it; 200 = Range ignored → keep the whole body; 206 → Content-Range start
+  must match (else `:range`), its total is the size; a short 206 not reaching the end is
+  completed by more requests; 416 = end of file (an `HttpError` if Content-Range says the file
+  is longer); ETag, else Last-Modified, must not change (`SourceChangedError`); other statuses
+  `HttpError`; `Downloads.request(...; throw = false)`, a `RequestError` → `HttpError(0, ...)`.
+  Downloads lowercases header names and resets them per redirect hop. `sourcesize`: Content-Range
+  total, else a HEAD's Content-Length (not with Content-Encoding). `src.requests` counts requests.
+- `src/transform.jl`: `Transform` = `InvTransform()` | `AffTransform(scale, offset)`;
+  `parse_transform` (strip U+0020 only, regex with `\A`/`\z` (PCRE's `$` matches before a
+  final newline), `parse(Float64)` is locale-free; Julia refuses out-of-range numbers, so those
+  go through a 256-bit BigFloat → ±Inf / ±0.0 as Python's float()), `nothing`/""/spaces →
+  `nothing`; `transform_string` (Julia's shortest round-trip `string(::Float64)`, e.g.
+  `aff(0.1,1.0e21)`; non-finite refused); `apply_transform(t, x)`: Bool not/unchanged; integers
+  negate exactly to Int64, or Int128 when Int64 cannot hold it (mrecon gives doubles there,
+  tsrecon bigints); floats negate in their type; `aff` = `Float64(x)*s + o`, unfused. A vector
+  argument is a column (typed in, typed out; `Vector{Any}` element by element, where nested
+  vectors, maps, strings, `nothing` are unchanged).
+- `test/runtests.jl` includes `helpers.jl` (`caught`, `errkind`, `hexbytes`, `widen32`,
+  `check_source`: the contract every source keeps) then each `test/test_*.jl` (one testset
+  each); `RECON_TEST_ONLY=name` runs only `test_name.jl`. `test_quality.jl` runs Aqua.jl
   (`Aqua.test_all`) and JET.jl (`JET.test_package`, this package's modules only).
+- `test/data/msgpack_corpus.msgpack` (from `make_msgpack_corpus.py`, seeded; regenerate with
+  the pyvenv's python): ~800 random msgpack inputs in every format (non-canonical ones, invalid
+  UTF-8, repeated keys, truncated and corrupted copies) with Python msgpack's canonical
+  re-encoding or nil for "refused"; `test_msgpack_decode.jl` requires exact agreement.
+- `test/test_url.jl` runs only with `RECON_TEST_HTTP` (the base URL of `test/http_server.py`,
+  which CI starts over data.bin/small.bin/empty.bin it writes; modes range, norange, short,
+  nototal, changing, badrange, status/CODE). In GitHub Actions a missing server fails.
 - Test-only dependencies are `[extras]` + `[targets]` in `Project.toml` (works on 1.10; no
   `test/Project.toml`). Every dependency, test-only ones and stdlibs included, has a `[compat]`
   bound (Aqua checks it). JET's compat spans 0.9 (Julia 1.10/1.11) to 0.13 (1.12+): each Julia
@@ -43,7 +106,12 @@ julia --project=docs docs/make.jl
 ### Local machine notes
 
 - There is no Julia 1.10 locally: CI covers it. Avoid APIs newer than 1.10 (check docstrings
-  for "compat" notes; e.g. `public`, `@lock` on 1.10 is fine, `Base.Fix` with an index is 1.12).
+  for "compat" notes: no `public` keyword (1.11), no `Base.Fix` (1.12)). `const` fields in
+  mutable structs (1.8) are fine.
+- Python files written from scripts on Windows: pass `encoding="utf-8"` (the default is
+  cp1252 and garbles non-ASCII).
+- `Mmap` on Windows: a mapped file cannot be deleted until the mapping is collected
+  (`finalize` on the array does not release it), so mmap tests use a file in the repo.
 - Memory is tight: run one Julia process at a time, never in the background, with
   `JULIA_NUM_PRECOMPILE_TASKS=2 JULIA_NUM_THREADS=1`, and do not keep a REPL alive. Use a
   scratch `JULIA_DEPOT_PATH` so packages do not land in the user's home.
@@ -59,6 +127,7 @@ julia --project=docs docs/make.jl
 ## CI
 
 `.github/workflows/CI.yml`: tests on Julia 1.10 and 1 (current release) on ubuntu-latest and
-windows-latest (julia-actions setup-julia, cache, julia-buildpkg, julia-runtest), and a docs
+windows-latest (julia-actions setup-julia, cache, julia-buildpkg, julia-runtest; each job first
+writes the URL test files and starts `test/http_server.py` on port 8765), and a docs
 job (built, doctests run, uploaded as an artifact). Runs on every pull request whatever its
 base (stacked PRs) and on pushes to main; a new push cancels a PR's older runs.

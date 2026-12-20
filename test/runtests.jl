@@ -4,8 +4,20 @@
 using ReconFormat
 using Test
 
+include("helpers.jl")
+
 # Each file is one testset. RECON_TEST_ONLY=name (without test_ and .jl) runs one file.
-const TEST_FILES = ["test_version.jl", "test_quality.jl"]
+const TEST_FILES = [
+    "test_version.jl",
+    "test_dict.jl",
+    "test_msgpack_decode.jl",
+    "test_msgpack_encode.jl",
+    "test_msgpack_column.jl",
+    "test_transform.jl",
+    "test_source.jl",
+    "test_url.jl",
+    "test_quality.jl",
+]
 
 @testset "ReconFormat" begin
     only = get(ENV, "RECON_TEST_ONLY", "")
