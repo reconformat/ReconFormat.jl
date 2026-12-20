@@ -1,25 +1,34 @@
 # ReconFormat.jl
 
 [![CI](https://github.com/reconformat/ReconFormat.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/reconformat/ReconFormat.jl/actions/workflows/CI.yml)
+[![Docs: stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://reconformat.github.io/ReconFormat.jl/stable/)
+[![Docs: dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://reconformat.github.io/ReconFormat.jl/dev/)
 
 The Julia package `ReconFormat`: read and write [recon](https://github.com/reconformat/recon-spec)
 simulation results (wall and meld files), from local files or over HTTP, in Julia. Compressed
 melds are read with CodecZlib.jl (gzip) and CodecBzip2.jl (bzip2, for older files), which bring
 their prebuilt zlib and libbzip2, and written with gzip.
 
-**Status:** in development and not yet registered. Nothing here is a stable API yet. See
-[Plan](#plan) for what is done.
+**Status:** 0.1.0, the first release: reading, writing, the SciML/ModelingToolkit and Dyad
+converters are done and pass recon-spec's conformance fixtures and read/write matrix. As a 0.x
+version, the API may still change in a minor release (0.2); see [CHANGELOG.md](CHANGELOG.md).
+
+The manual is at <https://reconformat.github.io/ReconFormat.jl/>: [stable](https://reconformat.github.io/ReconFormat.jl/stable/)
+(the latest release) and [dev](https://reconformat.github.io/ReconFormat.jl/dev/) (main).
 
 ## Getting it
 
-Until the first release, add it from GitHub:
+From Julia's General registry (once the 0.1.0 registration is merged):
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/reconformat/ReconFormat.jl")
+Pkg.add("ReconFormat")              # or, at the pkg> prompt:  add ReconFormat
 using ReconFormat
 ReconFormat.version()
 ```
+
+Until then, add it from GitHub: `Pkg.add(url = "https://github.com/reconformat/ReconFormat.jl")`
+(`add https://github.com/reconformat/ReconFormat.jl` at the `pkg>` prompt).
 
 Julia 1.10 (the LTS) or later is supported, on Linux and Windows (and macOS, which CI does not
 cover).
@@ -117,7 +126,7 @@ The work is phase L of the recon modernisation plan:
 | L4 | Writers: `WallWriter`, `MeldWriter`, `wall2meld`, a Tables.jl sink (`writerecon`) | done |
 | L5 | SciML / ModelingToolkit converter (package extensions) | done |
 | L6 | Dyad converter (analysis results, no Dyad dependency) | done |
-| L8 | Conformance, docs deployment, registration in General | |
+| L8 | Conformance, docs deployment, registration in General | done (0.1.0; registration pending) |
 | L9 | Codecs: gzip and the shuffle filter (D12), unknown codecs refused | done (reading L3, writing L4) |
 
 ## Other implementations
@@ -144,3 +153,25 @@ julia --project=docs docs/make.jl                           # docs into docs/bui
 ## Licence
 
 MIT: see [LICENSE](LICENSE). Copyright (c) 2026 CAE Tech Limited.
+
+Its dependencies are all MIT ("Expat") licensed:
+
+| Dependency | Used for | Licence |
+|---|---|---|
+| [CodecZlib.jl](https://github.com/JuliaIO/CodecZlib.jl) | gzip (reading and writing) | MIT; brings zlib (Zlib licence) through Zlib_jll |
+| [CodecBzip2.jl](https://github.com/JuliaIO/CodecBzip2.jl) | bzip2 (reading older files) | MIT; brings libbzip2 (bzip2 licence, BSD-style) through Bzip2_jll |
+| [TranscodingStreams.jl](https://github.com/JuliaIO/TranscodingStreams.jl) | the codecs' low-level API | MIT |
+| [Tables.jl](https://github.com/JuliaData/Tables.jl) | tables in and out | MIT |
+| [DataAPI.jl](https://github.com/JuliaData/DataAPI.jl) | table and column metadata | MIT |
+| `Downloads`, `Mmap` | HTTP, memory-mapped files | Julia standard library (MIT) |
+
+The package extensions' weak dependencies are loaded only if you load them yourself:
+[SciMLBase.jl](https://github.com/SciML/SciMLBase.jl),
+[SymbolicIndexingInterface.jl](https://github.com/SciML/SymbolicIndexingInterface.jl),
+[RecursiveArrayTools.jl](https://github.com/SciML/RecursiveArrayTools.jl),
+[ModelingToolkitBase.jl](https://github.com/SciML/ModelingToolkit.jl/tree/master/lib/ModelingToolkitBase)
+and [DataInterpolations.jl](https://github.com/SciML/DataInterpolations.jl), all MIT. The
+ModelingToolkit extension needs only ModelingToolkitBase. ModelingToolkit 11 itself (MIT) depends
+on StateSelection.jl and ModelingToolkitTearing, which are AGPL-3.0 for code written since
+December 2025: that matters to whoever loads full ModelingToolkit, and has no effect on
+ReconFormat's own licence, which neither depends on nor ships them.
